@@ -316,6 +316,8 @@ body.desk.mkt .ws-levels .kv span:first-child { white-space: nowrap; }
 .btn.primary { background: var(--accent); color: var(--on-accent); }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
 .btn.link { background: var(--card); color: var(--accent); }
+.jimport { margin-top: 18px; } .jimport .cap { margin: 8px 4px 0; font-size: 12px; }
+body.view .jimport { display: none; }
 .steps { display: grid; gap: 10px; }
 .stepnum { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--fill); font-size: 11.5px; font-weight: 700; margin-right: 6px; color: var(--ink); }
 .stepnum.done { background: var(--up); color: #fff; }
@@ -425,6 +427,11 @@ body.view .ws-side, body.view [data-newsfetch], body.view .newsfetch-sep { displ
     <div class="seg" id="jViewSeg" role="group" aria-label="Period" style="margin-top:10px"><button data-jv="week">Week</button><button data-jv="month">Month</button><button data-jv="all">All</button></div>
     <div class="jnav"><button class="round" id="jPrev" aria-label="Previous">‹</button><b id="jLabel"></b><button class="round" id="jNext" aria-label="Next">›</button></div>
     <div id="journalBody"></div>
+    <div class="jimport">
+      <label class="btn link" for="tbFile">Import Zerodha tradebook</label>
+      <input type="file" id="tbFile" accept=".csv,text/csv" hidden>
+      <p class="cap">Missing trades? Kite only shares today's trades, so a day with no live watch or day-end scan after your trades can be filled from Console: Reports › Tradebook › F&amp;O › pick the dates › Download CSV, then choose that file here.</p>
+    </div>
   </section>
 
   <section id="s-run" aria-label="Run">
@@ -1330,6 +1337,25 @@ function renderJournal() {
   html += `<p class="foot">Trades are pulled from Kite at the end of each live watch and by the day-end scan (Kite only shares the current day's trades, so run one of them on days you trade). Charges are estimates; your contract note has the exact figures.</p>`;
   el.innerHTML = html;
 }
+/* Console tradebook → journal (via the Import tradebook workflow; the CSV travels as the run's input) */
+async function importTradebook(f) {
+  const rows = csv(await f.text());
+  const cols = ["symbol", "trade_date", "exchange", "segment", "trade_type", "quantity", "price", "trade_id", "order_id", "order_execution_time"];
+  const norm = r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k.replace(/^\ufeff/, "").trim().toLowerCase().replace(/ /g, "_"), String(v ?? "").trim()]));
+  const recs = rows.map(norm).filter(r => r.symbol && r.trade_id && r.trade_type);
+  if (!recs.length) { toast("That file doesn't look like a Zerodha tradebook (needs symbol, trade_type, trade_id)."); return; }
+  const line = r => cols.map(c => /[",\n]/.test(r[c] || "") ? `"${(r[c] || "").replace(/"/g, '""')}"` : (r[c] || "")).join(",");
+  const chunks = []; let cur = [];
+  for (const r of recs) { cur.push(line(r)); if (cur.join("\n").length > 50000) { chunks.push(cur); cur = []; } }
+  if (cur.length) chunks.push(cur);
+  try {
+    for (const c of chunks) await gh(`/repos/${S.repo}/actions/workflows/journal.yml/dispatches`, { method: "POST", body: { ref: "main", inputs: { tradebook: [cols.join(","), ...c].join("\n") } } });
+    const days = [...new Set(recs.map(r => (r.order_execution_time || r.trade_date).slice(0, 10)))].sort();
+    toast(`Importing ${recs.length} fills (${days[0]}${days.length > 1 ? " to " + days.at(-1) : ""}). The journal updates in about a minute.`);
+    for (const w of [75e3, 130e3]) setTimeout(() => { if (S.tab === "journal") loadJournal(); }, w);
+  } catch (e) { toast(e.message); }
+}
+document.addEventListener("change", e => { if (e.target.id === "tbFile" && e.target.files[0]) { importTradebook(e.target.files[0]); e.target.value = ""; } });
 setInterval(() => { if (S.tab === "journal" && S.token && document.visibilityState === "visible" && liveState().k === "live") loadJournal(); }, 60e3);
 async function loadJournal() {
   if (!S.token) { S.journal = sampleJournal(); }
@@ -1847,7 +1873,7 @@ let deskT;
 window.addEventListener("resize", () => { if (!S.desk) return; clearTimeout(deskT); deskT = setTimeout(() => { if (document.body.classList.contains("mkt")) drawChart(); }, 120); });
 
 /* ---------- update check ---------- */
-const APP_VERSION = "2026-11-25.1";
+const APP_VERSION = "2026-12-07.1";
 async function checkUpdate() {
   try {
     const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) return;
