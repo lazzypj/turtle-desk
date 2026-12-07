@@ -429,8 +429,8 @@ body.view .ws-side, body.view [data-newsfetch], body.view .newsfetch-sep { displ
     <div id="journalBody"></div>
     <div class="jimport">
       <label class="btn link" for="tbFile">Import Zerodha tradebook</label>
-      <input type="file" id="tbFile" accept=".csv,text/csv" hidden>
-      <p class="cap">Missing trades? Kite only shares today's trades, so a day with no live watch or day-end scan after your trades can be filled from Console: Reports › Tradebook › F&amp;O › pick the dates › Download CSV, then choose that file here.</p>
+      <input type="file" id="tbFile" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+      <p class="cap">Missing trades? Kite only shares today's trades, so a day with no live watch or day-end scan after your trades can be filled from Console: Reports › Tradebook › F&amp;O › pick the dates › Download (CSV or Excel), then choose that file here.</p>
     </div>
   </section>
 
@@ -1338,8 +1338,48 @@ function renderJournal() {
   el.innerHTML = html;
 }
 /* Console tradebook → journal (via the Import tradebook workflow; the CSV travels as the run's input) */
+/* minimal .xlsx reader (zip + XML, no library): first sheet as a grid of strings */
+async function unzipEntries(buf) {
+  const dv = new DataView(buf), u8 = new Uint8Array(buf), out = {};
+  let e = buf.byteLength - 22; while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error("That Excel file couldn't be read. Try the CSV download instead.");
+  let p = dv.getUint32(e + 16, true); const n = dv.getUint16(e + 10, true);
+  for (let i = 0; i < n; i++) {
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nl)); p += 46 + nl + xl + cl;
+    out[name] = async () => {
+      const start = off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true), data = u8.subarray(start, start + csize);
+      if (method === 0) return new TextDecoder().decode(data);
+      return new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text();
+    };
+  }
+  return out;
+}
+async function xlsxGrid(buf) {
+  const z = await unzipEntries(buf), X = t => new DOMParser().parseFromString(t, "application/xml");
+  const shared = z["xl/sharedStrings.xml"] ? [...X(await z["xl/sharedStrings.xml"]()).getElementsByTagName("si")].map(si => [...si.getElementsByTagName("t")].map(t => t.textContent).join("")) : [];
+  const sheet = Object.keys(z).filter(k => /^xl\/worksheets\/sheet\d+\.xml$/.test(k)).sort()[0];
+  if (!sheet) throw new Error("No sheet found in that Excel file.");
+  const col = ref => [...ref.replace(/\d+/g, "")].reduce((a, c) => a * 26 + c.charCodeAt(0) - 64, 0) - 1;
+  return [...X(await z[sheet]()).getElementsByTagName("row")].map(r => {
+    const row = [];
+    for (const c of r.getElementsByTagName("c")) {
+      const t = c.getAttribute("t"), v = c.getElementsByTagName("v")[0]?.textContent ?? "";
+      row[col(c.getAttribute("r") || "A")] = t === "s" ? shared[+v] ?? "" : t === "inlineStr" ? c.textContent : v;
+    }
+    return Array.from(row, x => x ?? "");
+  });
+}
+async function tradebookRows(f) {
+  if (!/\.xlsx$/i.test(f.name)) return csv(await f.text());
+  const grid = await xlsxGrid(await f.arrayBuffer());
+  const h = grid.findIndex(r => r.some(c => String(c).trim().toLowerCase() === "symbol"));   // Console puts a few title rows first
+  if (h < 0) return [];
+  const head = grid[h].map(c => String(c));
+  return grid.slice(h + 1).map(r => Object.fromEntries(head.map((k, i) => [k, r[i] ?? ""])));
+}
 async function importTradebook(f) {
-  const rows = csv(await f.text());
+  let rows; try { rows = await tradebookRows(f); } catch (e) { toast(e.message); return; }
   const cols = ["symbol", "trade_date", "exchange", "segment", "trade_type", "quantity", "price", "trade_id", "order_id", "order_execution_time"];
   const norm = r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k.replace(/^\ufeff/, "").trim().toLowerCase().replace(/ /g, "_"), String(v ?? "").trim()]));
   const recs = rows.map(norm).filter(r => r.symbol && r.trade_id && r.trade_type);
@@ -1873,7 +1913,7 @@ let deskT;
 window.addEventListener("resize", () => { if (!S.desk) return; clearTimeout(deskT); deskT = setTimeout(() => { if (document.body.classList.contains("mkt")) drawChart(); }, 120); });
 
 /* ---------- update check ---------- */
-const APP_VERSION = "2026-12-07.1";
+const APP_VERSION = "2026-12-07.2";
 async function checkUpdate() {
   try {
     const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) return;
