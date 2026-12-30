@@ -184,21 +184,7 @@ body.desk.mkt .ws-chart .readout { margin: 6px 0 4px; min-height: 0; }
 body.desk.mkt .ws-chart .chips { margin-top: 8px; }
 body.desk.mkt .ws-below { grid-area: below; display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 12px; min-height: 0; }
 body.desk.mkt .ws-read, body.desk.mkt .ws-levels { min-height: 0; overflow-y: auto; }
-body.desk.mkt .ws-side { display: none; }
-.ws-news { display: none; }
-body.desk.mkt .ws-news { display: block; grid-area: side; min-height: 0; overflow-y: auto; }
-.ni { display: block; padding: 10px 12px; border-top: 1px solid var(--sep); color: var(--ink); }
-.ni:first-child { border-top: 0; }
-.ni:hover { background: var(--fill); }
-.ni b { display: block; font-size: 13.5px; font-weight: 600; line-height: 1.35; }
-.ni small { display: block; margin-top: 3px; font-size: 11.5px; color: var(--ink3); }
-.ni.new small::before { content: "● "; color: var(--accent); }
-.ntag { font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 5px; background: var(--fill); color: var(--ink2); margin-right: 6px; }
-.ntag.Results { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
-.ntag.Order, .ntag.Dividend { color: var(--up); background: color-mix(in srgb, var(--up) 14%, transparent); }
-.ntag.Deal { color: var(--amber); background: color-mix(in srgb, var(--amber) 16%, transparent); }
-.ntag.Regulator { color: var(--down); background: color-mix(in srgb, var(--down) 14%, transparent); }
-.newsfoot { padding: 10px 12px; border-top: 1px solid var(--sep); font-size: 12px; color: var(--ink3); }
+body.desk.mkt .ws-side { grid-area: side; min-height: 0; overflow-y: auto; }
 body.desk.mkt .gh { margin: 2px 4px 6px; }
 body.desk.mkt .ta-notes { font-size: 12.5px; gap: 3px; line-height: 1.35; margin: 4px 0; }
 body.desk.mkt .ta-head { padding: 8px 12px 0; }
@@ -316,6 +302,9 @@ body.desk.mkt .ws-levels .kv span:first-child { white-space: nowrap; }
 .btn.primary { background: var(--accent); color: var(--on-accent); }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
 .btn.link { background: var(--card); color: var(--accent); }
+.rbroke { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.rbroke span { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 6px; color: var(--down); background: color-mix(in srgb, var(--down) 12%, transparent); }
+.rbroke.ok span { color: var(--up); background: color-mix(in srgb, var(--up) 12%, transparent); }
 .jimport { margin-top: 18px; } .jimport .cap { margin: 8px 4px 0; font-size: 12px; }
 body.view .jimport { display: none; }
 .steps { display: grid; gap: 10px; }
@@ -344,7 +333,7 @@ details[open] > summary { border-bottom: .5px solid var(--sep); }
 @media (prefers-reduced-motion: reduce) { .dot.live, .round.spin svg { animation: none; } }
 /* view-only copy for friends */
 body.view .tabs button[data-tab="journal"], body.view .tabs button[data-tab="run"], body.view #s-journal, body.view #s-run,
-body.view .ws-side, body.view [data-newsfetch], body.view .newsfetch-sep { display: none !important; }
+body.view .ws-side { display: none !important; }
 .viewtag { font-size: 11px; font-weight: 700; letter-spacing: .02em; color: var(--ink2); background: var(--fill); border-radius: 6px; padding: 2px 7px; margin-left: 8px; vertical-align: middle; }
 </style>
 </head>
@@ -415,10 +404,6 @@ body.view .ws-side, body.view [data-newsfetch], body.view .newsfetch-sep { displ
    <div class="ws-side">
     <div class="gh">Options <span><span id="tickPill" class="tickpill" hidden></span> <span id="ocAsOf"></span></span></div>
     <div class="card" id="ocCard" style="padding:0"><div class="empty">Loading…</div></div>
-   </div>
-   <div class="ws-news">
-    <div class="gh">News <span id="newsAsOf"></span></div>
-    <div class="card" id="newsCard" style="padding:0"><div class="empty">Loading news…</div></div>
    </div>
   </section>
 
@@ -1279,11 +1264,38 @@ function jPeriod() {
   const m = S.jAnchor.slice(0, 7), [y, mo] = m.split("-").map(Number);
   return { from: m + "-01", to: m + "-31", label: `${MONTHS[mo - 1]} ${y}`, trips: trips.filter(t => t.date.startsWith(m)) };
 }
+/* ---------- rule checks: your own rules, applied to each closed trade ---------- */
+const MAX_LOSS = 1200;
+const INDEXES = new Set(["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX", "BANKEX"]);
+const RULES = [
+  ["loss", `Lost more than ₹${fmt(MAX_LOSS, 0)}`, t => t.net < -MAX_LOSS],
+  ["third", "3rd or later trade of the day", t => t._rank >= 3],
+  ["late", "Entered at or after 10:00", t => (t.entry_time || "") >= "10:00"],
+  ["avoid", "Avoid-tagged break (gap open / already 3%+)", t => /gap|ext/.test(t.warn || "")],
+  ["nobreak", "No confirmed break before entry", t => (t.signal === "near" || t.signal === "none") && !INDEXES.has(t.underlying)],
+  ["long", "Held over 60 min", t => t.hold_min > 60],
+  ["stop", "Lost more than 15% of premium", t => t.ret_pct < -15],
+];
+function ruleTag(trips) {
+  const by = {}; trips.forEach(t => (by[t.date] = by[t.date] || []).push(t));
+  Object.values(by).forEach(ts => ts.slice().sort((a, b) => (a.entry_time || "").localeCompare(b.entry_time || "")).forEach((t, i) => { t._rank = i + 1; }));
+  trips.forEach(t => { t._broke = RULES.filter(r => r[2](t)).map(r => r[0]); });
+}
+const RULE_NAME = Object.fromEntries(RULES.map(r => [r[0], r[1]]));
+function rulesHtml(trips) {
+  if (!trips.length) return "";
+  const clean = trips.filter(t => !t._broke.length), sc = jStats(clean), row = (label, ts, s2, cls = "") => `<div class="kv"><span>${label}<small>${ts.length} trade${ts.length === 1 ? "" : "s"}${ts.length ? ` · ${s2.win.toFixed(0)}% won` : ""}</small></span><span></span><span class="${s2.net >= 0 ? "up" : "down"}" style="font-weight:700">${ts.length ? rupee(s2.net) : "–"}</span></div>`;
+  let h = `<div class="gh">Rule checks <span>${clean.length} of ${trips.length} trades kept every rule</span></div><div class="list">`;
+  h += row(`<b class="up">All rules kept</b>`, clean, sc);
+  RULES.forEach(([k, label]) => { const ts = trips.filter(t => t._broke.includes(k)); if (ts.length) h += row(label, ts, jStats(ts)); });
+  return h + `</div><p class="foot">Each trade is checked against your rules: max loss ₹${fmt(MAX_LOSS, 0)}, first two trades of the day, entries before 10:00, no Avoid-tagged breaks, enter after a confirmed break (stock options), hold up to 1 hour, stop by −15%. A trade can break more than one rule.</p>`;
+}
 function renderJournal() {
   const el = $("#journalBody"); if (!el) return;
   if (!S.journal && S.jErr) { el.innerHTML = `<div class="list"><div class="empty bad">Could not read the journal: ${esc(S.jErr)}</div></div>`; return; }
   if (!S.journal) { el.innerHTML = `<div class="list"><div class="empty">No journal yet. Your trades are pulled in every 2 minutes while the live watch runs, and again by the day-end scan.</div></div>`; return; }
-  const P = jPeriod(), st = jStats(P.trips);
+  ruleTag(S.journal.trips || []);
+  const P = jPeriod(), st = jStats(P.trips), kept = P.trips.filter(t => !t._broke.length).length;
   $$("#jViewSeg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.jv === S.jView));
   $("#jLabel").textContent = P.label; $("#jPrev").hidden = $("#jNext").hidden = S.jView === "all";
   // summary
@@ -1292,7 +1304,8 @@ function renderJournal() {
       <div class="jbig"><small>Net P&amp;L${S.journal.sample ? " · sample" : ""}${S.journal._live ? ` · <span class="up">●</span> live, updated ${ist(new Date(S.journal.updated)).hm}` : ""}</small><div class="big ${st.net > 0 ? "up" : st.net < 0 ? "down" : ""}">${st.n ? rupee(st.net) : "–"}</div>
         <div class="cap">${st.n ? `Gross ${rupee(st.gross)} · charges ≈ ₹${fmt(st.charges, 0)}` : "No closed trades in this period"}</div></div>
       <div class="jgrid">${tile("Trades", st.n || "–")}${tile("Win rate", st.n ? st.win.toFixed(0) + "%" : "–")}${tile("Days traded", st.days || "–")}
-        ${tile("Avg win", rupee(st.avgWin), "up")}${tile("Avg loss", rupee(st.avgLoss), "down")}${tile("Avg hold", st.hold != null ? st.hold.toFixed(0) + " min" : "–")}</div></div>`;
+        ${tile("Avg win", rupee(st.avgWin), "up")}${tile("Avg loss", rupee(st.avgLoss), "down")}${tile("Avg hold", st.hold != null ? st.hold.toFixed(0) + " min" : "–")}
+        ${tile("Rules kept", st.n ? `${kept}/${st.n}` : "–", st.n && kept === st.n ? "up" : "")}</div></div>`;
   // calendar (month of the anchor)
   const m = S.jAnchor.slice(0, 7), first = m + "-01", startW = weekStart(first), byDay = {};
   (S.journal.trips || []).forEach(t => { (byDay[t.date] = byDay[t.date] || []).push(t); });
@@ -1322,6 +1335,7 @@ function renderJournal() {
     html += `<div class="gh">By entry vs scanner</div><div class="list">${Object.keys(SIG).filter(k => groups[k]).map(k => { const s2 = jStats(groups[k]);
       return `<div class="kv"><span>${SIG[k][0]}<small>${s2.n} trade${s2.n === 1 ? "" : "s"} · ${s2.win.toFixed(0)}% won${k === "after_break" ? ` · avg wait ${Math.round(groups[k].reduce((s, t) => s + (t.delay_min || 0), 0) / s2.n)} min` : ""}</small></span><span></span><span class="${s2.net >= 0 ? "up" : "down"}" style="font-weight:700">${rupee(s2.net)}</span></div>`; }).join("")}</div>`;
   }
+  html += rulesHtml(P.trips);
   // day detail
   const day = S.jDay && byDay[S.jDay] ? S.jDay : null;
   if (day) {
@@ -1331,10 +1345,10 @@ function renderJournal() {
       const name = t.opt === "EQ" ? `${t.underlying} shares (${t.dir === "short" ? "short" : "long"})` : `${t.underlying} ${t.strike ? fmt(t.strike, t.strike % 1 ? 1 : 0) : ""} ${t.opt || ""}`.trim();
       return `<div class="cell" data-sym="${esc(t.underlying)}" role="button" tabindex="0"><div class="sym"><span class="mark ${t.opt === "PE" ? "DOWN" : "UP"}"></span><em>${esc(name)}</em></div><div class="px ${t.net >= 0 ? "up" : "down"}">${rupee(t.net)}</div>
         <div class="meta wrap">${(t.entry_time || "").slice(0, 5)} → ${(t.exit_time || "").slice(0, 5)} · ${t.hold_min != null ? Math.round(t.hold_min) + " min" : ""} · ${fmt(t.buy_avg)} → ${fmt(t.sell_avg)} · ${sig}</div>
-        <div class="pill ${t.ret_pct > 0 ? "UP" : "DOWN"}">${pct(t.ret_pct, 1)}</div></div>`; }).join("")}</div>`;
+        <div class="pill ${t.ret_pct > 0 ? "UP" : "DOWN"}">${pct(t.ret_pct, 1)}</div>${t._broke?.length ? `<div class="rbroke">${t._broke.map(k => `<span>${esc(RULE_NAME[k])}</span>`).join("")}</div>` : `<div class="rbroke ok"><span>All rules kept</span></div>`}</div>`; }).join("")}</div>`;
   } else if (P.trips.length) html += `<p class="foot">Tap a coloured day in the calendar to see its trades.</p>`;
   if (S.journal.open?.length) html += `<div class="gh">Open positions</div><div class="list">${S.journal.open.map(t => `<div class="kv"><span>${esc(t.underlying)} ${t.strike ? fmt(t.strike, 0) : ""} ${t.opt}<small>since ${niceDate(t.date)} ${t.entry_time.slice(0, 5)}</small></span><span>${t.open_qty} @ ${fmt(t.buy_avg ?? t.sell_avg)}</span><span></span></div>`).join("")}</div>`;
-  html += `<p class="foot">Trades are pulled from Kite at the end of each live watch and by the day-end scan (Kite only shares the current day's trades, so run one of them on days you trade). Charges are estimates; your contract note has the exact figures.</p>`;
+  html += `<p class="foot">Trades are pulled from Kite during the live watch and by the day-end scan, which now runs by itself at 15:42 on days you ran a live watch. On a day with no live watch, run the day-end scan or import the Zerodha tradebook below. Charges are estimates; your contract note has the exact figures.</p>`;
   el.innerHTML = html;
 }
 /* Console tradebook → journal (via the Import tradebook workflow; the CSV travels as the run's input) */
@@ -1691,50 +1705,8 @@ function renderOC() {
     ${rows}
     <div class="ocfoot">Expiry ${d.exp === "sample" ? "sample" : niceDate(d.exp)}${days != null ? ` (${days} day${days === 1 ? "" : "s"} left)` : ""} · lot ${d.lot ?? "–"} · spot ${fmt(d.spot)} when captured. Target and stop use your 20–30% / 10–15% rule on the last traded premium.</div>`;
 }
-async function showOC() { showNews(); if (VIEW) return; try { await ensureOC(); } catch (e) { S.oc = null; } renderOC(); ensureTicks(S.sym); }
+async function showOC() { if (VIEW) return; try { await ensureOC(); } catch (e) { S.oc = null; } renderOC(); ensureTicks(S.sym); }
 
-/* ---------- NEWS (desktop right panel) ---------- */
-const NEWS = new Map();   // sym -> { d, got }
-async function loadNews(sym, force = false) {
-  const c = NEWS.get(sym); if (!force && c && Date.now() - c.got < 3 * 60e3) return c.d;
-  const f = encodeURIComponent(sym) + ".json", pj = t => { try { return t ? JSON.parse(t) : null; } catch { return null; } };
-  const [a, b] = await Promise.all([file("news/" + f, "live").catch(() => null), file("data/news/" + f).catch(() => null)]);
-  const A = pj(a), B = pj(b), d = A && B ? (A.at >= B.at ? A : B) : (A || B);
-  NEWS.set(sym, { d, got: Date.now() }); return d;
-}
-function agoTxt(t) {
-  const m = (Date.now() / 1000 - t) / 60;
-  if (m < 1) return "just now"; if (m < 60) return Math.round(m) + "m ago"; if (m < 1440) return Math.round(m / 60) + "h ago";
-  return niceDate(ist(new Date(t * 1000)).date);
-}
-async function showNews(force = false) {
-  if (!S.desk || !S.sym || !S.token) return;
-  const sym = S.sym; let d = null, err = "";
-  if (!NEWS.has(sym)) { $("#newsCard").innerHTML = `<div class="empty">Loading news…</div>`; $("#newsAsOf").textContent = ""; }
-  try { d = await loadNews(sym, force); } catch (e) { err = e.message; }
-  if (S.sym === sym) renderNews(sym, d, err);
-}
-function renderNews(sym, d, err) {
-  const q = encodeURIComponent((d?.q || `"${sym}" share`).replace(/\s*when:\d+d/, ""));
-  const foot = `<div class="newsfoot">More: <a href="https://news.google.com/search?q=${q}&hl=en-IN&gl=IN&ceid=IN:en" target="_blank" rel="noopener">Google News</a> · <a href="https://www.nseindia.com/get-quotes/equity?symbol=${encodeURIComponent(sym)}" target="_blank" rel="noopener">NSE announcements</a><span class="newsfetch-sep"> · </span><a href="#" data-newsfetch="${esc(sym)}">Fetch now</a></div>`;
-  $("#newsAsOf").textContent = d?.at ? "checked " + agoTxt(d.at) : "";
-  const items = d?.items || [];
-  let body;
-  if (err) body = `<div class="empty">${esc(err)}</div>`;
-  else if (!d) body = `<div class="empty">No news saved for ${esc(sym)} yet. Headlines are fetched before the open, at day end, and during the live watch for stocks near or past a level.</div>`;
-  else if (!items.length) body = `<div class="empty">No headlines for ${esc(sym)} in the last 7 days.</div>`;
-  else body = items.map(x => `<a class="ni${Date.now() / 1000 - x.t < 86400 ? " new" : ""}" href="${esc(x.u)}" target="_blank" rel="noopener"><b>${esc(x.h)}</b><small>${x.tag ? `<span class="ntag ${esc(x.tag)}">${esc(x.tag)}</span>` : ""}${esc(x.s || "")}${x.t ? " · " + agoTxt(x.t) : ""}</small></a>`).join("");
-  $("#newsCard").innerHTML = body + foot;
-}
-async function fetchNewsNow(sym) {
-  try {
-    await gh(`/repos/${S.repo}/actions/workflows/news.yml/dispatches`, { method: "POST", body: { ref: "main", inputs: { symbols: sym } } });
-    toast(`Fetching news for ${sym}; it shows here in about a minute.`);
-    for (const wait of [70e3, 110e3]) setTimeout(() => { if (S.sym === sym) showNews(true); }, wait);
-  } catch (e) { toast(e.message); }
-}
-document.addEventListener("click", e => { const a = e.target.closest("[data-newsfetch]"); if (a) { e.preventDefault(); fetchNewsNow(a.dataset.newsfetch); } });
-setInterval(() => { if (S.desk && document.body.classList.contains("mkt") && document.visibilityState === "visible") showNews(true); }, 5 * 60e3);
 
 function readout() {
   const G = S.geo, el = $("#readout"); if (!G) return;
@@ -1848,7 +1820,7 @@ function toast(msg, ms = 3500) { $$(".toast").forEach(t => t.remove()); const t 
 
 document.addEventListener("click", e => {
   const tb = e.target.closest(".tabs button"); if (tb) return go(tb.dataset.tab);
-  if (e.target.closest("#deskBtn")) { S.desk = !S.desk; store.set("desk", S.desk ? "1" : "0"); applyDesk(); paintChartControls(); go(S.tab === "chart" && S.desk ? "live" : S.tab); renderLive(); renderOC(); showNews(); requestAnimationFrame(() => drawChart()); return; }
+  if (e.target.closest("#deskBtn")) { S.desk = !S.desk; store.set("desk", S.desk ? "1" : "0"); applyDesk(); paintChartControls(); go(S.tab === "chart" && S.desk ? "live" : S.tab); renderLive(); renderOC(); requestAnimationFrame(() => drawChart()); return; }
   const ext = e.target.closest("[data-exp]"); if (ext) { S.expSel = { ...(S.expSel || {}), [S.sym]: ext.dataset.exp }; renderOC(); tkResubscribe(); return; }
   const chp = e.target.closest("[data-ch]"); if (chp) { const [side, i] = chp.dataset.ch.split(":"); S.chainSel = { side, i: +i }; return renderOC(); }
   const jv = e.target.closest("#jViewSeg button"); if (jv) { S.jView = jv.dataset.jv; return renderJournal(); }
@@ -1913,7 +1885,7 @@ let deskT;
 window.addEventListener("resize", () => { if (!S.desk) return; clearTimeout(deskT); deskT = setTimeout(() => { if (document.body.classList.contains("mkt")) drawChart(); }, 120); });
 
 /* ---------- update check ---------- */
-const APP_VERSION = "2026-12-07.2";
+const APP_VERSION = "2026-12-30.1";
 async function checkUpdate() {
   try {
     const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) return;
