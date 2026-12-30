@@ -302,6 +302,16 @@ body.desk.mkt .ws-levels .kv span:first-child { white-space: nowrap; }
 .btn.primary { background: var(--accent); color: var(--on-accent); }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
 .btn.link { background: var(--card); color: var(--accent); }
+.preday { margin: 12px 0 0; display: grid; gap: 6px; }
+.preday div { font-size: 13px; font-weight: 600; padding: 9px 12px; border-radius: 12px; }
+.preday .bad { color: var(--down); background: color-mix(in srgb, var(--down) 12%, var(--card)); }
+.preday .ok { color: var(--up); background: color-mix(in srgb, var(--up) 12%, var(--card)); }
+.pre { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+.pre span { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 6px; }
+.pre .bad { color: var(--down); background: color-mix(in srgb, var(--down) 12%, transparent); }
+.pre .warn { color: var(--amber); background: color-mix(in srgb, var(--amber) 14%, transparent); }
+.pre .info { color: var(--ink2); background: var(--fill); }
+.pre .ok { color: var(--up); background: color-mix(in srgb, var(--up) 12%, transparent); }
 .rbroke { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .rbroke span { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 6px; color: var(--down); background: color-mix(in srgb, var(--down) 12%, transparent); }
 .rbroke.ok span { color: var(--up); background: color-mix(in srgb, var(--up) 12%, transparent); }
@@ -632,10 +642,10 @@ function notice() {
 }
 
 /* ---------- rows ---------- */
-function cell({ sym, side, hollow, meta, px, pill, pillCls }) {
+function cell({ sym, side, hollow, meta, px, pill, pillCls, extra = "" }) {
   return `<div class="cell${S.desk && sym === S.sym ? " sel" : ""}" data-sym="${esc(sym)}" role="button" tabindex="0">
     <div class="sym"><span class="mark ${side}${hollow ? " hollow" : ""}"></span><em>${esc(sym)}</em></div><div class="px">${px}</div>
-    <div class="meta">${meta}</div><div class="pill ${pillCls}">${pill}</div></div>`;
+    <div class="meta">${meta}</div><div class="pill ${pillCls}">${pill}</div>${extra}</div>`;
 }
 function chgPill(v) { return v == null || !isFinite(v) ? ["–", "flat"] : [pct(v), v > 0 ? "UP" : v < 0 ? "DOWN" : "flat"]; }
 
@@ -696,6 +706,40 @@ function warnInfo(r) {
     html: (avoid.length ? `<span class="tagc avoid">Avoid ${avoid.map(c => txt[c]).join(" ")}</span>` : "") + (caution.length ? `<span class="tagc caution">${caution.map(c => txt[c]).join(" ")}</span>` : ""),
     avoidText: avoid.length ? "avoid: " + avoid.map(c => full[c]).join(", ") : "", cautionText: caution.length ? "caution: " + caution.map(c => full[c]).join(", ") : "" };
 }
+/* ---------- rule check before entry (same rules as the Journal's rule checks) ---------- */
+let preJAt = 0;
+function preData() {   // today's trades (journal) and option premiums, for the checks below
+  if (VIEW || !S.token) return Promise.resolve();
+  const jobs = [typeof ensureOC === "function" ? ensureOC().catch(() => {}) : null];
+  if (Date.now() - preJAt > 120e3) { preJAt = Date.now(); jobs.push(loadJournal().catch(() => {})); }
+  return Promise.all(jobs);
+}
+function todayTrades() {
+  const d = ist().date, J = S.journal; if (!J || J.sample) return null;
+  return (J.trips || []).filter(t => t.date === d).length + (J.open || []).filter(t => t.date === d).length;
+}
+function premCap(sym) {   // highest premium where a −10% stop keeps the loss within MAX_LOSS for one lot
+  const d = S.oc?.stocks?.[sym]; return d?.lot ? { cap: MAX_LOSS / (0.10 * d.lot), lot: d.lot } : null;
+}
+function preDay() {   // rules that apply to the whole day, shown once above the list
+  if (VIEW) return "";
+  const now = ist(); if (S.live?.date !== now.date || market().k !== "open") return "";
+  const out = [], n = todayTrades();
+  if (n != null && n >= 2) out.push(["bad", `You've made ${n} trade${n === 1 ? "" : "s"} today: a new one would be your #${n + 1} (your rule: first two only).`]);
+  if (now.hm >= "10:00") out.push(["bad", `It's after 10:00: your entries after 10:00 have mostly lost.${n != null && n < 2 ? ` (${n} of 2 trades used today.)` : ""}`]);
+  if (!out.length) out.push(["ok", `Before 10:00${n != null ? ` · ${n} of 2 trades used today` : ""}.`]);
+  return `<div class="preday">${out.map(([c, t]) => `<div class="${c}">${esc(t)}</div>`).join("")}</div>`;
+}
+function preCheck(r) {   // rules for this stock
+  if (VIEW) return "";
+  const out = [];
+  if (r.wi.avoid) out.push(["bad", "Avoid tag"]);
+  if (r.vt === 1) out.push(["warn", "no break yet, wait for the cross"]);
+  if (r.vt === 2 && !out.length) out.push(["ok", "✓ fits your rules"]);
+  const k = premCap(r.symbol);
+  if (k) out.push(["info", `₹${fmt(MAX_LOSS, 0)} max loss: premium ≤ ₹${fmt(k.cap, k.cap < 10 ? 2 : 1)} (lot ${k.lot}, −10% stop)`]);
+  return out.length ? `<div class="pre">${out.map(([c, t]) => `<span class="${c}">${esc(t)}</span>`).join("")}</div>` : "";
+}
 function renderLive() {
   const L = S.live, ls = liveState();
   const rows = liveRows().map(r => ({ ...r, wi: warnInfo(r) }))
@@ -709,7 +753,7 @@ function renderLive() {
   $("#liveStrip").innerHTML = [["UP2", "▲ Breakout", "up"], ["UP1", "▲ Near", "up"], ["DOWN2", "▼ Breakdown", "down"], ["DOWN1", "▼ Near", "down"]]
     .map(([k, t, c]) => `<button data-lf="${k}" aria-pressed="${S.liveF === k}"><b class="${c}">${L ? n(k) : "–"}</b><small>${t}</small></button>`).join("");
   const keys = S.liveF ? [S.liveF] : Object.keys(GROUPS).filter(k => !S.brkOnly || k.endsWith("2"));
-  $("#liveLists").innerHTML = !L ? `<div class="gh">Stocks</div><div class="list"><div class="empty">Nothing yet. Start a live watch from Run before 09:15.</div></div>` : keys.map(k => {
+  $("#liveLists").innerHTML = (L ? preDay() : "") + (!L ? `<div class="gh">Stocks</div><div class="list"><div class="empty">Nothing yet. Start a live watch from Run before 09:15.</div></div>` : keys.map(k => {
     const sel = rows.filter(r => r.g === k).sort((a, b) => (a.wi.avoid - b.wi.avoid) || (b.fresh - a.fresh) || b.since.localeCompare(a.since));
     const [name, side] = GROUPS[k];
     if (!sel.length && !S.liveF) return "";
@@ -719,9 +763,9 @@ function renderLive() {
       const tag = (r.vt === 2 ? (r.gap ? "" : r.opening ? `<span class="tagc">Opening move</span>` : r.fresh && !r.wi.avoid ? `<span class="tagc fresh">Fresh</span>` : "") : "") + r.wi.html;
       const vol = r.rvol != null ? `<span class="${r.rvol >= 2 ? "hot" : ""}">vol ${r.rvol.toFixed(1)}×</span>` : `<span class="${r.vol_pct >= 150 ? "hot" : ""}">vol ${(r.vol_pct / 100).toFixed(1)}× day avg</span>`;
       return cell({ sym: r.symbol, side, hollow: r.vt === 1, px: fmt(r.ltp), pill: p, pillCls: pc,
-        meta: `${esc(r.since)} ${tag} · ${r.vw}D ${pct(d, 1)}${both} · ${vol}` });
+        meta: `${esc(r.since)} ${tag} · ${r.vw}D ${pct(d, 1)}${both} · ${vol}`, extra: preCheck(r) });
     }).join("") : `<div class="empty">None right now.</div>`}</div>`;
-  }).join("") || `<div class="gh">Stocks</div><div class="list"><div class="empty">No stock is near a 20D or 55D level right now.</div></div>`;
+  }).join("") || `<div class="gh">Stocks</div><div class="list"><div class="empty">No stock is near a 20D or 55D level right now.</div></div>`);
   const ev = (L?.events || []).filter(e => S.win === "all" || String(e.window) === S.win).slice(0, 40);
   $("#alCount").textContent = ev.length ? `${ev.length} latest` : "";
   $("#alerts").innerHTML = ev.length ? ev.map(e => `<div class="al" data-sym="${esc(e.symbol)}" role="button" tabindex="0"><time>${esc(e.time)}</time>
@@ -1793,6 +1837,7 @@ async function refresh() {
         try { S.live._ev = csv(await file(`data/intraday/events_${S.live.date}.csv`)); } catch { S.live._ev = null; }
       }
       S.summary = csv(sm); S.signals = csv(sg); S.err = "";
+      preData().then(() => { if (S.tab === "live" || S.desk) renderLive(); });
     }
   } catch (e) { S.err = e.message; }
   busy = false; $("#refresh").classList.remove("spin");
@@ -1885,7 +1930,7 @@ let deskT;
 window.addEventListener("resize", () => { if (!S.desk) return; clearTimeout(deskT); deskT = setTimeout(() => { if (document.body.classList.contains("mkt")) drawChart(); }, 120); });
 
 /* ---------- update check ---------- */
-const APP_VERSION = "2026-12-30.1";
+const APP_VERSION = "2026-12-30.2";
 async function checkUpdate() {
   try {
     const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) return;
