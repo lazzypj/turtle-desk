@@ -703,8 +703,10 @@ function todayTrades() {
   const d = ist().date, J = S.journal; if (!J || J.sample) return null;
   return (J.trips || []).filter(t => t.date === d).length + (J.open || []).filter(t => t.date === d).length;
 }
-function premCap(sym) {   // highest premium where a −10% stop keeps the loss within MAX_LOSS for one lot
-  const d = S.oc?.stocks?.[sym]; return d?.lot ? { cap: MAX_LOSS / (0.10 * d.lot), lot: d.lot } : null;
+function premCap(sym, side) {   // what one lot costs and risks under the working rules
+  const d = S.oc?.stocks?.[sym]; if (!d?.lot) return null;
+  const leg = d.k ? (side === "UP" ? d.c : d.p)?.[d.k.indexOf(d.atm)] : null, atm = leg && leg[0] > 0 ? leg[0] : null;
+  return { cap: CAPITAL / d.lot, lot: d.lot, atm, cost: atm ? atm * d.lot : null };
 }
 function preDay() {   // rules that apply to the whole day, shown once above the list
   const now = ist(); if (S.live?.date !== now.date || market().k !== "open") return "";
@@ -719,8 +721,12 @@ function preCheck(r) {   // rules for this stock
   if (r.wi.avoid) out.push(["bad", "Avoid tag"]);
   if (r.vt === 1) out.push(["warn", "no break yet, wait for the cross"]);
   if (r.vt === 2 && !out.length) out.push(["ok", "✓ fits your rules"]);
-  const k = premCap(r.symbol);
-  if (k) out.push(["info", `₹${fmt(MAX_LOSS, 0)} max loss: premium ≤ ₹${fmt(k.cap, k.cap < 10 ? 2 : 1)} (lot ${k.lot}, −10% stop)`]);
+  const k = premCap(r.symbol, r.side);
+  if (k) {
+    if (k.cost && k.cost > CAPITAL) out.push(["warn", `ATM lot ₹${fmt(k.cost, 0)} is over ₹${fmt(CAPITAL, 0)}: pick a strike ≤ ₹${fmt(k.cap, k.cap < 10 ? 2 : 1)}`]);
+    else if (k.cost) out.push(["info", `ATM ₹${fmt(k.atm)} × ${k.lot} = ₹${fmt(k.cost, 0)} · −${STOP_PCT}% ≈ −₹${fmt(k.cost * STOP_PCT / 100, 0)} · +${TARGET_PCT}% ≈ +₹${fmt(k.cost * TARGET_PCT / 100, 0)}`]);
+    else out.push(["info", `₹${fmt(CAPITAL, 0)}: premium ≤ ₹${fmt(k.cap, k.cap < 10 ? 2 : 1)} per unit (lot ${k.lot})`]);
+  }
   return out.length ? `<div class="pre">${out.map(([c, t]) => `<span class="${c}">${esc(t)}</span>`).join("")}</div>` : "";
 }
 function renderLive() {
@@ -1292,16 +1298,16 @@ function jPeriod() {
   return { from: m + "-01", to: m + "-31", label: `${MONTHS[mo - 1]} ${y}`, trips: trips.filter(t => t.date.startsWith(m)) };
 }
 /* ---------- rule checks: your own rules, applied to each closed trade ---------- */
-const MAX_LOSS = 1200;
+const CAPITAL = 30000, STOP_PCT = 10, TARGET_PCT = 20;   // working rules (Dec 2026): about ₹30,000 per trade, −10% stop, +20% target
 const INDEXES = new Set(["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX", "BANKEX"]);
 const RULES = [
-  ["loss", `Lost more than ₹${fmt(MAX_LOSS, 0)}`, t => t.net < -MAX_LOSS],
+  ["stop", `Lost more than ${STOP_PCT}% of premium`, t => t.ret_pct < -(STOP_PCT + 0.5)],
+  ["size", `Premium over ₹${fmt(CAPITAL, 0)} capital`, t => t.dir === "long" && t.buy_avg * t.qty > CAPITAL * 1.02],
   ["third", "3rd or later trade of the day", t => t._rank >= 3],
   ["late", "Entered at or after 10:00", t => (t.entry_time || "") >= "10:00"],
   ["avoid", "Avoid-tagged break (gap open / already 3%+)", t => /gap|ext/.test(t.warn || "")],
   ["nobreak", "No confirmed break before entry", t => (t.signal === "near" || t.signal === "none") && !INDEXES.has(t.underlying)],
   ["long", "Held over 60 min", t => t.hold_min > 60],
-  ["stop", "Lost more than 15% of premium", t => t.ret_pct < -15],
 ];
 function ruleTag(trips) {
   const by = {}; trips.forEach(t => (by[t.date] = by[t.date] || []).push(t));
@@ -1315,7 +1321,7 @@ function rulesHtml(trips) {
   let h = `<div class="gh">Rule checks <span>${clean.length} of ${trips.length} trades kept every rule</span></div><div class="list">`;
   h += row(`<b class="up">All rules kept</b>`, clean, sc);
   RULES.forEach(([k, label]) => { const ts = trips.filter(t => t._broke.includes(k)); if (ts.length) h += row(label, ts, jStats(ts)); });
-  return h + `</div><p class="foot">Each trade is checked against your rules: max loss ₹${fmt(MAX_LOSS, 0)}, first two trades of the day, entries before 10:00, no Avoid-tagged breaks, enter after a confirmed break (stock options), hold up to 1 hour, stop by −15%. A trade can break more than one rule.</p>`;
+  return h + `</div><p class="foot">Each trade is checked against your working rules: stop at −${STOP_PCT}% of premium, about ₹${fmt(CAPITAL, 0)} per trade, first two trades of the day, entries before 10:00, no Avoid-tagged breaks, enter after a confirmed break (stock options), hold up to 1 hour. The +${TARGET_PCT}% target is a goal, not a check. A trade can break more than one rule.</p>`;
 }
 function renderJournal() {
   const el = $("#journalBody"); if (!el) return;
@@ -1911,7 +1917,7 @@ let deskT;
 window.addEventListener("resize", () => { if (!S.desk) return; clearTimeout(deskT); deskT = setTimeout(() => { if (document.body.classList.contains("mkt")) drawChart(); }, 120); });
 
 /* ---------- update check ---------- */
-const APP_VERSION = "2026-12-30.3";
+const APP_VERSION = "2026-12-30.4";
 async function checkUpdate() {
   try {
     const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) return;
