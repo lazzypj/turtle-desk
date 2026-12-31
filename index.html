@@ -464,6 +464,7 @@ details[open] > summary { border-bottom: .5px solid var(--sep); }
         <div class="frow"><label for="ghToken">GitHub token</label><input type="password" id="ghToken" autocomplete="off" placeholder="github_pat_…"><div class="hint">Fine-grained, Turtle-strategy only. Actions: Read and write. Contents: Read. Saved only on this phone.</div></div>
         <div class="frow"><label for="repo">Repository</label><input type="text" id="repo" value="lazzypj/Turtle-strategy" autocapitalize="off" spellcheck="false"></div>
         <div class="frow"><label for="tickPin">Live ticks PIN</label><input type="password" id="tickPin" autocomplete="off" inputmode="numeric" placeholder="same as your TICK_PIN secret"><div class="hint">Saved only on this device. See “Live ticks” below.</div></div>
+        <div class="frow"><label for="runner">Live watch runs on</label><select id="runner"><option value="github">GitHub (up to 120 min, uses free minutes)</option><option value="server">Oracle server (all day, auto stop &amp; target)</option></select><div class="hint">Saved on this device. With the server, “Start live watch” only logs in; the server watches until 15:30 and runs the day-end scan.</div></div>
         <div class="frow"><label for="apiKey">Kite API key</label><input type="text" id="apiKey" autocapitalize="off" spellcheck="false" placeholder="api_key, not the secret"></div>
         <div class="frow"><button class="btn primary" type="submit">Save and connect</button><button class="btn" type="button" id="forget">Forget token</button><div class="hint" id="setState"></div></div>
       </form>
@@ -1767,8 +1768,9 @@ function paintRun() {
   $$("#modeSeg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.m === mode));
   $("#liveOpts").hidden = mode !== "intraday";
   $("#runCap").textContent = !S.token ? "Connect GitHub below to start runs." : m.k === "open" ? `Market open · ${930 - m.t.mins} minutes left` : m.k === "pre" ? "Start the live watch before 09:15" : "Market closed · run the day-end scan";
+  const srv = store.get("runner", "github") === "server";
   $("#modeHint").textContent = mode === "intraday"
-    ? (m.k === "closed" ? "The market is closed, so a live watch would stop at once." : "Free GitHub minutes cover about 75 minutes a trading day.")
+    ? (m.k === "closed" ? "The market is closed, so a live watch would stop at once." : srv ? "Logs in for the Oracle server, which watches until 15:30 and runs the day-end scan." : "Free GitHub minutes cover about 75 minutes a trading day.")
     : (m.k === "open" ? "Today’s candle is still forming. Best after 15:35." : "Updates price history, option chains and minute candles. Takes about 4 minutes.");
   $("#startBtn").disabled = !(t && S.token);
   $("#startBtn").textContent = !S.token ? "Connect GitHub first" : !t ? "Paste the Kite address first" : mode === "intraday" ? "Start live watch" : "Run day-end scan";
@@ -1783,7 +1785,15 @@ function paintRun() {
 async function startRun() {
   const t = reqToken(), m = market(), mode = S.mode || (m.k === "closed" ? "daily" : "intraday"); if (!t) return;
   const b = $("#startBtn"); b.disabled = true; b.textContent = "Starting…";
-  const inputs = { request_token: t };
+  const inputs = { request_token: t }, srv = mode === "intraday" && store.get("runner", "github") === "server";
+  if (srv) {
+    try {
+      await gh(`/repos/${S.repo}/actions/workflows/login.yml/dispatches`, { method: "POST", body: { ref: "main", inputs } });
+      $("#redirect").value = ""; toast("Logged in for the server. It starts watching within about 2 minutes and runs until 15:30.");
+      pollRuns(12);
+    } catch (e) { toast(e.message, 6000); }
+    paintRun(); return;
+  }
   if (mode === "intraday") { inputs.watch_minutes = String(Math.max(5, Math.min(120, +$("#mins").value || 75))); inputs.near_atr = String(+$("#nearAtr").value || 0.3); inputs.quiet_until = $("#quiet").value || "09:18"; }
   try {
     await gh(`/repos/${S.repo}/actions/workflows/${mode === "intraday" ? "intraday.yml" : "daily.yml"}/dispatches`, { method: "POST", body: { ref: "main", inputs } });
@@ -1891,6 +1901,7 @@ $("#setForm").addEventListener("submit", async e => {
   const tk = $("#ghToken").value.trim(), repo = $("#repo").value.trim().replace(/^https?:\/\/github\.com\//, "").replace(/\.git$/, "").replace(/\/$/, "");
   if (tk) { S.token = tk; store.set("token", tk); } if (repo) { S.repo = repo; store.set("repo", repo); }
   S.apiKey = $("#apiKey").value.trim(); store.set("apiKey", S.apiKey); $("#ghToken").value = "";
+  store.set("runner", $("#runner").value);
   const pin = $("#tickPin").value.trim(); if (pin) { store.set("tickPin", pin); $("#tickPin").value = ""; TK.token = null; try { TK.ws?.close(); } catch {} TK.tries = 0; TK.opened = false; }
   if (!S.token) { $("#setState").textContent = "Saved. Add a GitHub token to load your data."; return paintRun(); }
   $("#setState").textContent = "Checking…";
@@ -1919,7 +1930,7 @@ let deskT;
 window.addEventListener("resize", () => { if (!S.desk) return; clearTimeout(deskT); deskT = setTimeout(() => { if (document.body.classList.contains("mkt")) drawChart(); }, 120); });
 
 /* ---------- update check ---------- */
-const APP_VERSION = "2026-12-31.1";
+const APP_VERSION = "2026-12-31.2";
 async function checkUpdate() {
   try {
     const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) return;
@@ -1946,7 +1957,7 @@ window.addEventListener("hashchange", deepLink);
 
 /* ---------- boot ---------- */
 applyDesk();
-$("#repo").value = S.repo; $("#apiKey").value = S.apiKey;
+$("#repo").value = S.repo; $("#apiKey").value = S.apiKey; $("#runner").value = store.get("runner", "github");
 $("#verLine").textContent = "App version " + APP_VERSION;
 { const m = market(); if (m.k !== "closed") $("#mins").value = Math.max(5, Math.min(75, m.k === "pre" ? 75 : 930 - m.t.mins)); }
 go(["live", "day", "chart", "journal", "run"].includes(S.tab) ? S.tab : "live");
