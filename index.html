@@ -305,6 +305,7 @@ body.desk.mkt .ws-levels .kv span:first-child { white-space: nowrap; }
 .preday { margin: 12px 0 0; display: grid; gap: 6px; }
 .preday div { font-size: 13px; font-weight: 600; padding: 9px 12px; border-radius: 12px; }
 .preday .bad { color: var(--down); background: color-mix(in srgb, var(--down) 12%, var(--card)); }
+.preday .pos { color: var(--ink); background: var(--fill); }
 .preday .ok { color: var(--up); background: color-mix(in srgb, var(--up) 12%, var(--card)); }
 .pre { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
 .pre span { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 6px; }
@@ -714,6 +715,7 @@ function preDay() {   // rules that apply to the whole day, shown once above the
   if (n != null && n >= 2) out.push(["bad", `You've made ${n} trade${n === 1 ? "" : "s"} today: a new one would be your #${n + 1} (your rule: first two only).`]);
   if (now.hm >= "10:00") out.push(["bad", `It's after 10:00: your entries after 10:00 have mostly lost.${n != null && n < 2 ? ` (${n} of 2 trades used today.)` : ""}`]);
   if (!out.length) out.push(["ok", `Before 10:00${n != null ? ` · ${n} of 2 trades used today` : ""}.`]);
+  (S.journal?.open || []).filter(o => o.stop && o.open_qty > 0).forEach(o => out.push(["pos", `Open: ${o.underlying} ${fmt(o.strike, o.strike % 1 ? 1 : 0)} ${o.opt} @ ₹${fmt(o.buy_avg)} · set GTT stop ₹${fmt(o.stop)} / target ₹${fmt(o.target)}`]));
   return `<div class="preday">${out.map(([c, t]) => `<div class="${c}">${esc(t)}</div>`).join("")}</div>`;
 }
 function preCheck(r) {   // rules for this stock
@@ -1335,7 +1337,7 @@ function renderJournal() {
   const tile = (k, v, cls = "") => `<div><small>${k}</small><b class="${cls}">${v}</b></div>`;
   let html = `<div class="card jsum">
       <div class="jbig"><small>Net P&amp;L${S.journal.sample ? " · sample" : ""}${S.journal._live ? ` · <span class="up">●</span> live, updated ${ist(new Date(S.journal.updated)).hm}` : ""}</small><div class="big ${st.net > 0 ? "up" : st.net < 0 ? "down" : ""}">${st.n ? rupee(st.net) : "–"}</div>
-        <div class="cap">${st.n ? `Gross ${rupee(st.gross)} · charges ≈ ₹${fmt(st.charges, 0)}` : "No closed trades in this period"}</div></div>
+        <div class="cap">${st.n ? `Gross ${rupee(st.gross)} · charges ${P.trips.every(t => t.charges_exact) ? "" : "≈ "}₹${fmt(st.charges, 0)}` : "No closed trades in this period"}</div></div>
       <div class="jgrid">${tile("Trades", st.n || "–")}${tile("Win rate", st.n ? st.win.toFixed(0) + "%" : "–")}${tile("Days traded", st.days || "–")}
         ${tile("Avg win", rupee(st.avgWin), "up")}${tile("Avg loss", rupee(st.avgLoss), "down")}${tile("Avg hold", st.hold != null ? st.hold.toFixed(0) + " min" : "–")}
         ${tile("Rules kept", st.n ? `${kept}/${st.n}` : "–", st.n && kept === st.n ? "up" : "")}</div></div>`;
@@ -1377,11 +1379,11 @@ function renderJournal() {
       const sig = t.signal === "after_break" ? `after break +${t.delay_min} min` : t.signal === "near" ? "near level, no break yet" : t.signal === "none" ? "no alert" : "watch off";
       const name = t.opt === "EQ" ? `${t.underlying} shares (${t.dir === "short" ? "short" : "long"})` : `${t.underlying} ${t.strike ? fmt(t.strike, t.strike % 1 ? 1 : 0) : ""} ${t.opt || ""}`.trim();
       return `<div class="cell" data-sym="${esc(t.underlying)}" role="button" tabindex="0"><div class="sym"><span class="mark ${t.opt === "PE" ? "DOWN" : "UP"}"></span><em>${esc(name)}</em></div><div class="px ${t.net >= 0 ? "up" : "down"}">${rupee(t.net)}</div>
-        <div class="meta wrap">${(t.entry_time || "").slice(0, 5)} → ${(t.exit_time || "").slice(0, 5)} · ${t.hold_min != null ? Math.round(t.hold_min) + " min" : ""} · ${fmt(t.buy_avg)} → ${fmt(t.sell_avg)} · ${sig}</div>
+        <div class="meta wrap">${(t.entry_time || "").slice(0, 5)} → ${(t.exit_time || "").slice(0, 5)} · ${t.hold_min != null ? Math.round(t.hold_min) + " min" : ""} · ${fmt(t.buy_avg)} → ${fmt(t.sell_avg)} · ${sig} · charges ${t.charges_exact ? "" : "≈ "}₹${fmt(t.charges, 0)}</div>
         <div class="pill ${t.ret_pct > 0 ? "UP" : "DOWN"}">${pct(t.ret_pct, 1)}</div>${t._broke?.length ? `<div class="rbroke">${t._broke.map(k => `<span>${esc(RULE_NAME[k])}</span>`).join("")}</div>` : `<div class="rbroke ok"><span>All rules kept</span></div>`}</div>`; }).join("")}</div>`;
   } else if (P.trips.length) html += `<p class="foot">Tap a coloured day in the calendar to see its trades.</p>`;
-  if (S.journal.open?.length) html += `<div class="gh">Open positions</div><div class="list">${S.journal.open.map(t => `<div class="kv"><span>${esc(t.underlying)} ${t.strike ? fmt(t.strike, 0) : ""} ${t.opt}<small>since ${niceDate(t.date)} ${t.entry_time.slice(0, 5)}</small></span><span>${t.open_qty} @ ${fmt(t.buy_avg ?? t.sell_avg)}</span><span></span></div>`).join("")}</div>`;
-  html += `<p class="foot">Trades are pulled from Kite during the live watch and by the day-end scan, which now runs by itself at 15:42 on days you ran a live watch. On a day with no live watch, run the day-end scan or import the Zerodha tradebook below. Charges are estimates; your contract note has the exact figures.</p>`;
+  if (S.journal.open?.length) html += `<div class="gh">Open positions</div><div class="list">${S.journal.open.map(t => `<div class="kv"><span>${esc(t.underlying)} ${t.strike ? fmt(t.strike, 0) : ""} ${t.opt}<small>since ${niceDate(t.date)} ${t.entry_time.slice(0, 5)}${t.stop ? ` · GTT: stop <b class="down">₹${fmt(t.stop)}</b> · target <b class="up">₹${fmt(t.target)}</b>` : ""}</small></span><span>${t.open_qty} @ ${fmt(t.buy_avg ?? t.sell_avg)}</span><span></span></div>`).join("")}</div>`;
+  html += `<p class="foot">Trades are pulled from Kite during the live watch and by the day-end scan, which now runs by itself at 15:42 on days you ran a live watch. On a day with no live watch, run the day-end scan or import the Zerodha tradebook below. Charges come from Zerodha's contract-note figures for trades the live watch or day-end scan collects (marked without ≈); imported or older trades show estimates (≈).</p>`;
   el.innerHTML = html;
 }
 /* Console tradebook → journal (via the Import tradebook workflow; the CSV travels as the run's input) */
@@ -1917,7 +1919,7 @@ let deskT;
 window.addEventListener("resize", () => { if (!S.desk) return; clearTimeout(deskT); deskT = setTimeout(() => { if (document.body.classList.contains("mkt")) drawChart(); }, 120); });
 
 /* ---------- update check ---------- */
-const APP_VERSION = "2026-12-30.4";
+const APP_VERSION = "2026-12-31.1";
 async function checkUpdate() {
   try {
     const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) return;
