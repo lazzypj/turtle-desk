@@ -140,7 +140,7 @@ canvas { display: block; touch-action: pan-y; }
 
 /* stock page order on phones: chart, reading, levels, options */
 #s-chart.on { display: flex; flex-direction: column; }
-.ws-chart { order: 1; } .ws-below { order: 2; } .ws-side { order: 3; }
+.ws-chart { order: 1; } .ws-side { order: 2; } .ws-below { order: 3; }
 .cell.sel { background: color-mix(in srgb, var(--accent) 12%, var(--card)); }
 .chain-rule { padding: 10px 14px; border-bottom: .5px solid var(--sep); font-size: 13px; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
 .chain-rule .cap { width: 100%; font-size: 11.5px; }
@@ -248,6 +248,16 @@ body.desk.mkt .ws-levels .kv span:first-child { white-space: nowrap; }
 .ta-levels .kv small { display: block; font-size: 11.5px; color: var(--ink3); }
 .ta-now span:nth-child(2) { color: var(--accent); }
 
+.plan { margin-top: 10px; width: 100%; }
+.plan-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; gap: 2px; }
+.plan-bar .sl { flex: var(--sl); background: var(--down); opacity: .85; }
+.plan-bar .tg { flex: var(--tg); background: var(--up); opacity: .85; }
+.plan-lbl { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-top: 6px; font-size: 13px; }
+.plan-lbl div { display: flex; flex-direction: column; }
+.plan-lbl .mid { align-items: center; text-align: center; color: var(--ink); }
+.plan-lbl .up { align-items: flex-end; text-align: right; }
+.plan-lbl small { font-size: 11px; color: var(--ink3); margin-top: 1px; font-weight: 500; }
+.plan-fit { margin-top: 6px; font-size: 12px; color: var(--ink2); }
 .lotmoney { width: 100%; display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12.5px; font-weight: 600; padding-top: 4px; }
 .lotmoney span:first-child { color: var(--ink2); font-weight: 500; }
 
@@ -401,15 +411,15 @@ details[open] > summary { border-bottom: .5px solid var(--sep); }
       <div class="crow"><div class="legend" id="cLegend" style="margin:0"></div><div class="seg" id="rangeRow" role="group" aria-label="Range" style="width:132px"><span id="rangeSeg" style="display:contents"><button data-n="60">3M</button><button data-n="120">6M</button><button data-n="250">1Y</button></span></div></div>
     </div>
    </div>
+   <div class="ws-side">
+    <div class="gh">Options <span><span id="tickPill" class="tickpill" hidden></span> <span id="ocAsOf"></span></span></div>
+    <div class="card" id="ocCard" style="padding:0"><div class="empty">Loading…</div></div>
+   </div>
    <div class="ws-below">
     <div class="ws-read"><div class="gh">What the chart says <span>daily</span></div>
     <div class="card" id="taCard" style="padding:0"></div></div>
     <div class="ws-levels"><div class="gh">Turtle levels for the next session</div>
     <div class="list" id="cLevels"></div></div>
-   </div>
-   <div class="ws-side">
-    <div class="gh">Options <span><span id="tickPill" class="tickpill" hidden></span> <span id="ocAsOf"></span></span></div>
-    <div class="card" id="ocCard" style="padding:0"><div class="empty">Loading…</div></div>
    </div>
   </section>
 
@@ -1470,6 +1480,22 @@ function lotCharges(prem, lot) {   // round trip, one lot, estimated Zerodha opt
   const v = prem * lot, brok = 40, exch = 0.0003503 * 2 * v, sebi = 2 * v / 1e7;
   return brok + 0.001 * v + exch + sebi + 0.00003 * v + 0.18 * (brok + exch + sebi);
 }
+/* trade plan bar: stop and target under the working rules, per unit and per lot */
+function planBar(prem, lot, perPct) {
+  if (!prem) return "";
+  const sl = prem * (1 - STOP_PCT / 100), tg = prem * (1 + TARGET_PCT / 100), r = v => "₹" + Math.round(v).toLocaleString("en-IN");
+  const cost = lot ? prem * lot : null, fit = cost ? Math.floor(CAPITAL / cost) : null;
+  const mv = x => perPct ? ` · stock ≈ ${(x / perPct).toFixed(1)}%` : "";
+  return `<div class="plan">
+    <div class="plan-bar" style="--sl:${STOP_PCT};--tg:${TARGET_PCT}"><i class="sl"></i><i class="tg"></i></div>
+    <div class="plan-lbl">
+      <div class="down"><b>SL ₹${fmt(sl)}</b><small>−${STOP_PCT}%${lot ? ` · −${r(cost * STOP_PCT / 100)}/lot` : ""}${mv(prem * STOP_PCT / 100)}</small></div>
+      <div class="mid"><b>Buy ₹${fmt(prem)}</b><small>${lot ? `${r(cost)}/lot` : ""}</small></div>
+      <div class="up"><b>Target ₹${fmt(tg)}</b><small>+${TARGET_PCT}%${lot ? ` · +${r(cost * TARGET_PCT / 100)}/lot` : ""}${mv(prem * TARGET_PCT / 100)}</small></div>
+    </div>
+    ${lot ? `<div class="plan-fit ${fit ? "" : "down"}">${fit ? `${fit} lot${fit === 1 ? "" : "s"} fit in ₹${fmt(CAPITAL, 0)}` : `1 lot is over ₹${fmt(CAPITAL, 0)}: pick a cheaper strike`} · charges ≈ ${r(lotCharges(prem, lot))}/lot</div>` : ""}
+  </div>`;
+}
 function lotMoney(prem, lot) {
   if (!prem || !lot) return "";
   const r = v => "₹" + Math.round(v).toLocaleString("en-IN"), ch = lotCharges(prem, lot);
@@ -1518,7 +1544,7 @@ function renderChainDesk(d) {
   const leg = (call ? d.c : d.p)[sel.i], k = d.k[sel.i];
   const rs = v => "₹" + fmt(v);
   const rule = leg && leg[0] ? `<b>${fmt(k, k % 1 ? 1 : 0)} ${sel.side}</b> ${rs(leg[0])}${leg[4] != null && leg[5] != null ? ` <span class="cap">bid ${fmt(leg[4])} / ask ${fmt(leg[5])}</span>` : ""}${d.lot ? ` · lot ${d.lot} = ₹${fmt(leg[0] * d.lot, 0)}` : ""}
-      <span class="up">Target ${rs(leg[0] * 1.2)}–${rs(leg[0] * 1.3)}</span> <span class="down">Stop ${rs(leg[0] * 0.9)}–${rs(leg[0] * 0.85)}</span>${lotMoney(leg[0], d.lot)}`
+      ${planBar(leg[0], d.lot)}`
     : `<b>${fmt(k, 0)} ${sel.side}</b> no trades in this strike`;
   const exps = chainExps(S.sym), today = dUTC(ist().date);
   const tabs = exps.length > 1 ? `<div class="seg exptabs" role="group" aria-label="Expiry">${exps.map(e => {
@@ -1533,7 +1559,7 @@ function renderChainDesk(d) {
     <table class="octbl"><thead><tr><th class="side" colspan="2" style="text-align:right">Calls</th><th>Strike</th><th class="side" colspan="2" style="text-align:left">Puts</th></tr>
       <tr><th style="text-align:right">OI</th><th style="text-align:right">LTP · IV</th><th></th><th style="text-align:left">LTP · IV</th><th style="text-align:left">OI</th></tr></thead>
       <tbody>${rows}</tbody></table>
-    <div class="ocfoot">Spot ${fmt(d.spot)} when captured (amber line). Shaded = in the money. Target/stop use your 20–30% / 10–15% rule.</div>`;
+    <div class="ocfoot">Spot ${fmt(d.spot)} when captured (amber line). Shaded = in the money. SL and target use your working rules (−${STOP_PCT}% / +${TARGET_PCT}%).</div>`;
 }
 
 /* ---------- LIVE TICKS (Kite WebSocket, straight from the browser) ---------- */
@@ -1730,14 +1756,14 @@ function renderOC() {
     return `<div class="opt">
       <div class="opt-top"><div><b>${fmt(k, k % 1 ? 1 : 0)} ${side}</b> <span class="tag">${tag}</span></div><div class="opt-px">${rs(ltp)}</div></div>
       <div class="opt-meta"><span>IV ${iv != null ? iv + "%" : "–"} · OI ${big(oi)} · Vol ${big(vol)}${bid != null && ask != null ? ` · bid/ask ${fmt(bid)}/${fmt(ask)}` : ""}</span><span>${lot ? "₹" + fmt(ltp * lot, 0) + " per lot" : ""}</span></div>
-      <div class="opt-rule"><span class="up">Target ${rs(ltp * 1.2)}–${rs(ltp * 1.3)}</span><span class="down">Stop ${rs(ltp * 0.9)}–${rs(ltp * 0.85)}</span><span>≈ ${rs(perPct)} per 1% stock move</span></div>${lotMoney(ltp, lot)}
+      ${planBar(ltp, lot, perPct)}<div class="opt-meta"><span>≈ ${rs(perPct)} per 1% stock move</span></div>
     </div>`;
   }).join("");
   card.innerHTML = `<div class="opt-head">
       <div class="seg" id="ocSideSeg" role="group" aria-label="Calls or puts" style="width:150px"><button data-oside="CE" aria-pressed="${call}">Calls</button><button data-oside="PE" aria-pressed="${!call}">Puts</button></div>
       <div class="cap">${bias ? `Signal: ${bias === "CE" ? "breakout → calls" : "breakdown → puts"}` : "No signal today"}</div></div>
     ${rows}
-    <div class="ocfoot">Expiry ${d.exp === "sample" ? "sample" : niceDate(d.exp)}${days != null ? ` (${days} day${days === 1 ? "" : "s"} left)` : ""} · lot ${d.lot ?? "–"} · spot ${fmt(d.spot)} when captured. Target and stop use your 20–30% / 10–15% rule on the last traded premium.</div>`;
+    <div class="ocfoot">Expiry ${d.exp === "sample" ? "sample" : niceDate(d.exp)}${days != null ? ` (${days} day${days === 1 ? "" : "s"} left)` : ""} · lot ${d.lot ?? "–"} · spot ${fmt(d.spot)} when captured. SL and target use your working rules (−${STOP_PCT}% / +${TARGET_PCT}%, about ₹${fmt(CAPITAL, 0)} per trade) on the last traded premium; the stock % is a rough guide from the option delta.</div>`;
 }
 async function showOC() { try { await ensureOC(); } catch (e) { S.oc = null; } renderOC(); ensureTicks(S.sym); }
 
@@ -1919,7 +1945,7 @@ let deskT;
 window.addEventListener("resize", () => { if (!S.desk) return; clearTimeout(deskT); deskT = setTimeout(() => { if (document.body.classList.contains("mkt")) drawChart(); }, 120); });
 
 /* ---------- update check ---------- */
-const APP_VERSION = "2026-12-31.3";
+const APP_VERSION = "2026-12-31.4";
 async function checkUpdate() {
   try {
     const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) return;
