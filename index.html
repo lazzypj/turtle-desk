@@ -376,14 +376,9 @@ details[open] > summary { border-bottom: .5px solid var(--sep); }
     <div class="ttl">Live</div>
     <div class="cap" id="liveCap">No live run yet</div>
     <div class="mktbar" id="mktCard" hidden></div>
-    <div class="seg" id="winSeg" role="group" aria-label="Window" style="margin-top:12px">
-      <button data-w="all" aria-pressed="true">20D + 55D</button><button data-w="55" aria-pressed="false">55D only</button><button data-w="20" aria-pressed="false">20D only</button>
-    </div>
     <div class="chips" id="liveChips" style="margin:10px 0 0;padding:0"></div>
     <div class="strip" id="liveStrip"></div>
     <div id="liveLists"></div>
-    <div class="gh">Alerts <span id="alCount"></span></div>
-    <div class="list" id="alerts"></div>
   </section>
 
   <section id="s-day" aria-label="Day end">
@@ -654,16 +649,16 @@ function chgPill(v) { return v == null || !isFinite(v) ? ["–", "flat"] : [pct(
 /* ---------- LIVE ---------- */
 function liveRows() {
   const L = S.live; if (!L) return [];
-  const ws = S.win === "all" ? [55, 20] : [+S.win];
+  const ws = [55, 20];
   // Snapshots from before 25 Oct have no opening/gap tags: infer them from the alert log
   // (first break of the day before the quiet time = opening move; gaps cannot be told apart there).
   const quiet = L.quiet_until || "09:18", firstBrk = {};
   if (!("quiet_until" in L)) for (const e of L._ev || L.events || []) if (e.status === "BREAKOUT") { const k = e.symbol + e.side; if (!firstBrk[k] || e.time < firstBrk[k]) firstBrk[k] = e.time; }
   return L.rows.map(r => {
     if (!("quiet_until" in L) && r.top === 2) { const t = firstBrk[r.symbol + r.side] || r.since; r = { ...r, opening: t < quiet, fresh: t >= quiet, brk_time: t }; }
-    const top = Math.max(...ws.map(w => r["s" + w] || 0)), w = ws.find(x => r["s" + x] === top) ?? ws[0]; return { ...r, vt: top, vw: w, vl: r["l" + w], g: r.side + top }; }).filter(r => r.vt > 0);
+    const top = Math.max(...ws.map(w => r["s" + w] || 0)), w = ws.find(x => r["s" + x] === top) ?? ws[0]; return { ...r, vt: top, vw: w, vl: r["l" + w], g: r.side + top }; }).filter(r => r.vt === 2);   // breaks only; near stocks are not shown
 }
-const GROUPS = { UP2: ["Breakouts", "UP"], UP1: ["Near breakout", "UP"], DOWN2: ["Breakdowns", "DOWN"], DOWN1: ["Near breakdown", "DOWN"] };
+const GROUPS = { UP2: ["Breakouts", "UP"], DOWN2: ["Breakdowns", "DOWN"] };
 function idxLive(key, snap) {
   const t = typeof tickFor === "function" ? tickFor(IDX_TOK[key]) : null;
   if (t && t.close) return { ltp: t.ltp, chg: (t.ltp / t.close - 1) * 100, live: true };
@@ -754,32 +749,27 @@ function renderLive() {
   const rows = liveRows().map(r => ({ ...r, wi: warnInfo(r) }))
     .filter(r => !(S.hideOpen && r.vt === 2 && (r.gap || r.opening)) && !(S.hideAvoid && r.wi.avoid));
   renderMarket();
-  $("#liveChips").innerHTML = `<button class="chip" data-lopt="brkOnly" aria-pressed="${S.brkOnly}"><i style="background:var(--down)"></i>Breaks only</button><button class="chip" data-lopt="hideOpen" aria-pressed="${S.hideOpen}"><i style="background:var(--ink3)"></i>Hide opening &amp; gap moves</button><button class="chip" data-lopt="hideAvoid" aria-pressed="${S.hideAvoid}"><i style="background:var(--down)"></i>Hide avoid</button>`;
+  $("#liveChips").innerHTML = `<button class="chip" data-lopt="hideOpen" aria-pressed="${S.hideOpen}"><i style="background:var(--ink3)"></i>Hide opening &amp; gap moves</button><button class="chip" data-lopt="hideAvoid" aria-pressed="${S.hideAvoid}"><i style="background:var(--down)"></i>Hide avoid</button>`;
   $("#liveCap").textContent = !L ? "No live run yet. Start one from Run." :
     ls.k === "sample" ? "Sample data" : ls.k === "live" ? `Updated ${ls.hm} · ${L.stocks} F&O stocks · near = ${L.near_atr}× ATR` :
     ls.k === "stopped" ? `Watch stopped at ${ls.hm} · ${L.stocks} F&O stocks` : `Last live run ${niceDate(L.date)}`;
   const n = k => rows.filter(r => r.g === k).length;
-  $("#liveStrip").innerHTML = [["UP2", "▲ Breakout", "up"], ["UP1", "▲ Near", "up"], ["DOWN2", "▼ Breakdown", "down"], ["DOWN1", "▼ Near", "down"]]
+  $("#liveStrip").style.gridTemplateColumns = "1fr 1fr";
+  $("#liveStrip").innerHTML = [["UP2", "▲ Breakouts", "up"], ["DOWN2", "▼ Breakdowns", "down"]]
     .map(([k, t, c]) => `<button data-lf="${k}" aria-pressed="${S.liveF === k}"><b class="${c}">${L ? n(k) : "–"}</b><small>${t}</small></button>`).join("");
-  const keys = S.liveF ? [S.liveF] : Object.keys(GROUPS).filter(k => !S.brkOnly || k.endsWith("2"));
+  const keys = S.liveF && GROUPS[S.liveF] ? [S.liveF] : Object.keys(GROUPS);
   $("#liveLists").innerHTML = (L ? preDay() : "") + (!L ? `<div class="gh">Stocks</div><div class="list"><div class="empty">Nothing yet. Start a live watch from Run before 09:15.</div></div>` : keys.map(k => {
     const sel = rows.filter(r => r.g === k).sort((a, b) => (a.wi.avoid - b.wi.avoid) || (b.fresh - a.fresh) || b.since.localeCompare(a.since));
     const [name, side] = GROUPS[k];
     if (!sel.length && !S.liveF) return "";
     return `<div class="gh">${name} <span>${sel.length}</span></div><div class="list">${sel.length ? sel.map(r => {
-      const d = (r.ltp / r.vl - 1) * 100, both = S.win === "all" && r.s55 && r.s20 && r.vw === 55 ? " · 20D too" : "";
+      const d = (r.ltp / r.vl - 1) * 100, both = r.s55 === 2 && r.s20 === 2 && r.vw === 55 ? " · 20D too" : "";
       const [p, pc] = chgPill(r.chg);
       const tag = (r.vt === 2 ? (r.gap ? "" : r.opening ? `<span class="tagc">Opening move</span>` : r.fresh && !r.wi.avoid ? `<span class="tagc fresh">Fresh</span>` : "") : "") + r.wi.html;
       return cell({ sym: r.symbol, side, hollow: r.vt === 1, px: fmt(r.ltp), pill: p, pillCls: pc,
         meta: `${esc(r.since)} ${tag} · ${r.vw}D ${pct(d, 1)}${both}`, extra: liveStats(r) + preCheck(r) });
     }).join("") : `<div class="empty">None right now.</div>`}</div>`;
-  }).join("") || `<div class="gh">Stocks</div><div class="list"><div class="empty">No stock is near a 20D or 55D level right now.</div></div>`);
-  const ev = (L?.events || []).filter(e => S.win === "all" || String(e.window) === S.win).slice(0, 40);
-  $("#alCount").textContent = ev.length ? `${ev.length} latest` : "";
-  $("#alerts").innerHTML = ev.length ? ev.map(e => `<div class="al" data-sym="${esc(e.symbol)}" role="button" tabindex="0"><time>${esc(e.time)}</time>
-    <div class="w"><b>${esc(e.symbol)}</b> <span class="cap">${e.status === "BREAKOUT" ? (e.side === "UP" ? "crossed" : "broke") : "near"} ${e.window}D ${e.side === "UP" ? "high" : "low"} · ${fmt(e.ltp)}${e.gap ? " · gap open" : e.phase === "opening" || e.phase === "start" ? " · opening" : ""}${e.warn ? (() => { const w = warnInfo({ side: e.side, vt: 2, warn: e.warn.split(","), chg: null, brk_mvol: e.mvol }); return (w.avoidText ? ` · <span class="down">${w.avoidText}</span>` : "") + (w.cautionText ? ` · <span style="color:var(--amber)">${w.cautionText}</span>` : ""); })() : ""}</span></div>
-    <span class="badge ${e.status === "BREAKOUT" ? e.side : "near"}">${e.status === "BREAKOUT" ? (e.side === "UP" ? "BREAKOUT" : "BREAKDOWN") : "NEAR"}</span></div>`).join("")
-    : `<div class="empty">No alerts yet today.</div>`;
+  }).join("") || `<div class="gh">Stocks</div><div class="list"><div class="empty">No stock has broken its 20D or 55D level yet.</div></div>`);
 }
 
 /* ---------- DAY END ---------- */
@@ -1903,7 +1893,6 @@ document.addEventListener("click", e => {
   if (e.target.closest("#copyTopic")) { const t = $("#topicSug").textContent; navigator.clipboard?.writeText(t).then(() => toast("Topic copied"), () => toast("Select the topic and copy it")); return; }
   const lf = e.target.closest("[data-lf]"); if (lf) { S.liveF = S.liveF === lf.dataset.lf ? null : lf.dataset.lf; return renderLive(); }
   const df = e.target.closest("[data-df]"); if (df) { S.dayF = S.dayF === df.dataset.df ? null : df.dataset.df; return renderDay(); }
-  const wb = e.target.closest("#winSeg button"); if (wb) { S.win = wb.dataset.w; $$("#winSeg button").forEach(b => b.setAttribute("aria-pressed", b === wb)); return renderLive(); }
   const rb = e.target.closest("#rangeSeg button"); if (rb) { S.n = +rb.dataset.n; store.set("n", S.n); S.hover = null; paintChartControls(); return drawChart(); }
   const ib = e.target.closest("#ivSeg button"); if (ib) { S.iv = ib.dataset.iv; store.set(S.desk ? "ivDesk" : "iv", S.iv); S.hover = null; paintChartControls(); drawChart(); if (S.iv !== "1D") ensureBars(S.sym).then(() => drawChart()); return; }
   const mc = e.target.closest("[data-ma]"); if (mc) { const k = mc.dataset.ma; S.mas = S.mas.includes(k) ? S.mas.filter(x => x !== k) : [...S.mas, k]; store.set("mas", S.mas.join(",")); paintChartControls(); return drawChart(); }
@@ -1952,7 +1941,7 @@ let deskT;
 window.addEventListener("resize", () => { if (!S.desk) return; clearTimeout(deskT); deskT = setTimeout(() => { if (document.body.classList.contains("mkt")) drawChart(); }, 120); });
 
 /* ---------- update check ---------- */
-const APP_VERSION = "2026-12-31.5";
+const APP_VERSION = "2026-12-31.6";
 async function checkUpdate() {
   try {
     const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) return;
