@@ -318,6 +318,11 @@ body.desk.mkt .ws-levels .kv span:first-child { white-space: nowrap; }
 .preday .pos { color: var(--ink); background: var(--fill); }
 .preday .ok { color: var(--up); background: color-mix(in srgb, var(--up) 12%, var(--card)); }
 #liveLists .meta { white-space: normal; overflow: visible; text-overflow: clip; }
+.bbanner { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; padding: 10px 8px 10px 12px; border-radius: 12px; color: #fff; font-size: 13.5px; cursor: pointer; animation: bbpulse 1.6s ease-in-out 3; }
+.bbanner.UP { background: var(--up); } .bbanner.DOWN { background: var(--down); }
+.bbanner span { flex: 1; min-width: 0; } .bbanner b { font-weight: 700; }
+.bbx { border: 0; background: rgba(255,255,255,.22); color: #fff; width: 26px; height: 26px; border-radius: 50%; font-size: 16px; line-height: 1; cursor: pointer; flex: none; }
+@keyframes bbpulse { 50% { opacity: .75; transform: scale(1.01); } }
 .rbline { grid-column: 1 / -1; font-size: 12.5px; font-weight: 600; margin-top: 4px; }
 .tagc.rebrk { color: #fff; background: var(--up); font-weight: 700; }
 .tagc.rebrk.DOWN { background: var(--down); }
@@ -750,6 +755,23 @@ function preCheck(r) {   // rules for this stock
   if (r.vt === 2 && !out.length) out.push(["ok", "✓ fits your rules"]);
   return out.length ? `<div class="pre">${out.map(([c, t]) => `<span class="${c}">${esc(t)}</span>`).join("")}</div>` : "";
 }
+/* short banner for new base breakouts (recent, not dismissed) */
+function baseBanner(rows) {
+  const L = S.live, now = ist(); if (!L || L.date !== now.date) return "";
+  let gone = []; try { gone = JSON.parse(store.get("bbGone_" + L.date, "[]")); } catch {}
+  const mins = t => +t.slice(0, 2) * 60 + +t.slice(3, 5), nowM = mins(now.hm);
+  const list = rows.filter(r => r.rebrk && nowM - mins(r.rebrk.time) <= 30 && !gone.includes(r.symbol + r.rebrk.time))
+    .sort((a, b) => b.rebrk.time.localeCompare(a.rebrk.time));
+  return list.map(r => `<div class="bbanner ${r.side}" data-sym="${esc(r.symbol)}" role="button" tabindex="0">
+      <span><b>Base break · ${esc(r.symbol)}</b> ${r.side === "UP" ? "above" : "below"} ₹${fmt(r.rebrk.level)} at ${esc(r.rebrk.time)} · ${r.rebrk.base_min}-min base</span>
+      <button class="bbx" data-bbx="${esc(r.symbol + r.rebrk.time)}" aria-label="Dismiss">×</button></div>`).join("");
+}
+document.addEventListener("click", e => {
+  const x = e.target.closest("[data-bbx]"); if (!x) return;
+  e.preventDefault(); e.stopPropagation();
+  const k = "bbGone_" + (S.live?.date || ""); let gone = []; try { gone = JSON.parse(store.get(k, "[]")); } catch {}
+  gone.push(x.dataset.bbx); store.set(k, JSON.stringify(gone)); renderLive();
+}, true);
 function renderLive() {
   const L = S.live, ls = liveState();
   const rows = liveRows().map(r => ({ ...r, wi: warnInfo(r) }))
@@ -764,7 +786,7 @@ function renderLive() {
   $("#liveStrip").innerHTML = [["UP2", "▲ Breakouts", "up"], ["DOWN2", "▼ Breakdowns", "down"]]
     .map(([k, t, c]) => `<button data-lf="${k}" aria-pressed="${S.liveF === k}"><b class="${c}">${L ? n(k) : "–"}</b><small>${t}</small></button>`).join("");
   const keys = S.liveF && GROUPS[S.liveF] ? [S.liveF] : Object.keys(GROUPS);
-  $("#liveLists").innerHTML = (L ? preDay() : "") + (!L ? `<div class="gh">Stocks</div><div class="list"><div class="empty">Nothing yet. Start a live watch from Run before 09:15.</div></div>` : keys.map(k => {
+  $("#liveLists").innerHTML = (L ? baseBanner(rows) + preDay() : "") + (!L ? `<div class="gh">Stocks</div><div class="list"><div class="empty">Nothing yet. Start a live watch from Run before 09:15.</div></div>` : keys.map(k => {
     const sel = rows.filter(r => r.g === k).sort((a, b) => (!!b.rebrk - !!a.rebrk) || (b.rebrk?.time || "").localeCompare(a.rebrk?.time || "") || (a.wi.avoid - b.wi.avoid) || (b.fresh - a.fresh) || b.since.localeCompare(a.since));
     const [name, side] = GROUPS[k];
     if (!sel.length && !S.liveF) return "";
@@ -1956,7 +1978,7 @@ let deskT;
 window.addEventListener("resize", () => { if (!S.desk) return; clearTimeout(deskT); deskT = setTimeout(() => { if (document.body.classList.contains("mkt")) drawChart(); }, 120); });
 
 /* ---------- update check ---------- */
-const APP_VERSION = "2027-01-01.2";
+const APP_VERSION = "2027-01-01.3";
 async function checkUpdate() {
   try {
     const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) return;
