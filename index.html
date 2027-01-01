@@ -178,7 +178,7 @@ body.desk.mkt #s-chart { display: grid; grid-template-columns: minmax(0, 1fr) mi
 body.desk.mkt .ws-below { display: none !important; }
 body.desk.mkt .ws-chart { grid-area: chart; min-width: 0; }
 body.desk.mkt .ws-chart .card { margin-top: 8px !important; padding: 10px 12px; }
-body.desk.mkt .ws-chart .search { display: none; }
+body.desk.mkt .ws-chart .search, body.desk.mkt .ws-note { display: none; }
 body.desk.mkt .ws-chart .big { font-size: 24px; }
 body.desk.mkt .ws-chart .readout { margin: 6px 0 4px; min-height: 0; }
 body.desk.mkt .ws-chart .chips { margin-top: 8px; }
@@ -342,6 +342,23 @@ body.desk.mkt .ws-levels .kv span:first-child { white-space: nowrap; }
 .rbroke span { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 6px; color: var(--down); background: color-mix(in srgb, var(--down) 12%, transparent); }
 .rbroke.ok span { color: var(--up); background: color-mix(in srgb, var(--up) 12%, transparent); }
 .jimport { margin-top: 18px; } .jimport .cap { margin: 8px 4px 0; font-size: 12px; }
+/* trade notes */
+.nbtn { border: 0; background: var(--fill); color: var(--accent); border-radius: 8px; padding: 7px 11px; font-size: 13px; font-weight: 600; cursor: pointer; text-align: left; }
+.nbox { grid-column: 1 / -1; margin-top: 5px; display: grid; gap: 4px; justify-items: start; }
+.npre { border: 0; background: var(--fill); color: var(--ink); border-radius: 9px; padding: 9px 11px; width: 100%; text-align: left; cursor: pointer; display: grid; gap: 4px; font-size: 13.5px; line-height: 1.4; }
+.npre p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.npre small { font-size: 12px; color: var(--ink2); }
+.nsheet { position: fixed; inset: 0; z-index: 35; background: var(--bg); overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: env(safe-area-inset-top, 0px) 0 calc(env(safe-area-inset-bottom, 0px) + 32px); }
+.nhead { position: sticky; top: 0; z-index: 2; background: var(--bg); display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: 52px; border-bottom: .5px solid var(--sep); }
+.nhead b { font-size: 16px; }
+.nhead button { border: 0; background: none; color: var(--accent); font-size: 16px; padding: 10px 0; cursor: pointer; justify-self: start; }
+.nhead button[type=submit] { font-weight: 700; justify-self: end; }
+.nsheet .frow textarea { min-height: 110px; font: 16px/1.45 var(--font); }
+.nsheet .frow select { border: 0; background: var(--fill); color: var(--ink); border-radius: 9px; padding: 10px 12px; font: inherit; font-size: 16px; width: 100%; }
+.nsheet #nSym { text-transform: uppercase; }
+.nchips { display: flex; flex-wrap: wrap; gap: 7px; }
+.nchips .chip { padding: 8px 12px; font-size: 13.5px; }
+.nchips .chip[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
 .steps { display: grid; gap: 10px; }
 .stepnum { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--fill); font-size: 11.5px; font-weight: 700; margin-right: 6px; color: var(--ink); }
 .stepnum.done { background: var(--up); color: #fff; }
@@ -420,6 +437,7 @@ details[open] > summary { border-bottom: .5px solid var(--sep); }
       <div class="cbox" id="pcBox"><canvas id="pc" aria-label="Candlestick chart"></canvas></div>
       <div class="crow"><div class="legend" id="cLegend" style="margin:0"></div><div class="seg" id="rangeRow" role="group" aria-label="Range" style="width:132px"><span id="rangeSeg" style="display:contents"><button data-n="60">3M</button><button data-n="120">6M</button><button data-n="250">1Y</button></span></div></div>
     </div>
+    <button class="btn link ws-note" type="button" data-nnew="sym" style="margin-top:12px">Note why I’m taking this trade</button>
    </div>
    <div class="ws-side">
     <div class="gh">Options <span><span id="tickPill" class="tickpill" hidden></span> <span id="ocAsOf"></span></span></div>
@@ -435,6 +453,8 @@ details[open] > summary { border-bottom: .5px solid var(--sep); }
 
   <section id="s-journal" aria-label="Journal">
     <div class="ttl">Journal</div>
+    <button class="btn primary" type="button" data-nnew="" style="margin-top:10px">Write a trade note</button>
+    <p class="foot" id="nSync" role="status" hidden></p>
     <div class="seg" id="jViewSeg" role="group" aria-label="Period" style="margin-top:10px"><button data-jv="week">Week</button><button data-jv="month">Month</button><button data-jv="all">All</button></div>
     <div class="jnav"><button class="round" id="jPrev" aria-label="Previous">‹</button><b id="jLabel"></b><button class="round" id="jNext" aria-label="Next">›</button></div>
     <div id="journalBody"></div>
@@ -515,6 +535,8 @@ details[open] > summary { border-bottom: .5px solid var(--sep); }
   <button data-tab="journal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M8 14h2M14 14h2M8 17h2"/></svg>Journal</button>
   <button data-tab="run"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 8.5l5.5 3.5-5.5 3.5z" fill="currentColor"/></svg>Run</button>
 </div></nav>
+
+<form class="nsheet" id="nSheet" role="dialog" aria-modal="true" aria-labelledby="nTitle" hidden></form>
 
 <script>
 (() => {
@@ -1357,8 +1379,8 @@ function renderJournal() {
   const el = $("#journalBody"); if (!el) return;
   if (!S.journal && S.jErr) { el.innerHTML = `<div class="list"><div class="empty bad">Could not read the journal: ${esc(S.jErr)}</div></div>`; return; }
   if (!S.journal) { el.innerHTML = `<div class="list"><div class="empty">No journal yet. Your trades are pulled in every 2 minutes while the live watch runs, and again by the day-end scan.</div></div>`; return; }
-  ruleTag(S.journal.trips || []);
-  const P = jPeriod(), st = jStats(P.trips), kept = P.trips.filter(t => !t._broke.length).length;
+  ruleTag(S.journal.trips || []); paintSync();
+  const nm = noteMap(), P = jPeriod(), st = jStats(P.trips), kept = P.trips.filter(t => !t._broke.length).length;
   $$("#jViewSeg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.jv === S.jView));
   $("#jLabel").textContent = P.label; $("#jPrev").hidden = $("#jNext").hidden = S.jView === "all";
   // summary
@@ -1368,7 +1390,7 @@ function renderJournal() {
         <div class="cap">${st.n ? `Gross ${rupee(st.gross)} · charges ${P.trips.every(t => t.charges_exact) ? "" : "≈ "}₹${fmt(st.charges, 0)}` : "No closed trades in this period"}</div></div>
       <div class="jgrid">${tile("Trades", st.n || "–")}${tile("Win rate", st.n ? st.win.toFixed(0) + "%" : "–")}${tile("Days traded", st.days || "–")}
         ${tile("Avg win", rupee(st.avgWin), "up")}${tile("Avg loss", rupee(st.avgLoss), "down")}${tile("Avg hold", st.hold != null ? st.hold.toFixed(0) + " min" : "–")}
-        ${tile("Rules kept", st.n ? `${kept}/${st.n}` : "–", st.n && kept === st.n ? "up" : "")}</div></div>`;
+        ${tile("Rules kept", st.n ? `${kept}/${st.n}` : "–", st.n && kept === st.n ? "up" : "")}${S.journal.sample ? "" : tile("With notes", st.n ? `${P.trips.filter(t => nm.by.has(tripKey(t))).length}/${st.n}` : "–")}</div></div>`;
   // calendar (month of the anchor)
   const m = S.jAnchor.slice(0, 7), first = m + "-01", startW = weekStart(first), byDay = {};
   (S.journal.trips || []).forEach(t => { (byDay[t.date] = byDay[t.date] || []).push(t); });
@@ -1398,7 +1420,7 @@ function renderJournal() {
     html += `<div class="gh">By entry vs scanner</div><div class="list">${Object.keys(SIG).filter(k => groups[k]).map(k => { const s2 = jStats(groups[k]);
       return `<div class="kv"><span>${SIG[k][0]}<small>${s2.n} trade${s2.n === 1 ? "" : "s"} · ${s2.win.toFixed(0)}% won${k === "after_break" ? ` · avg wait ${Math.round(groups[k].reduce((s, t) => s + (t.delay_min || 0), 0) / s2.n)} min` : ""}</small></span><span></span><span class="${s2.net >= 0 ? "up" : "down"}" style="font-weight:700">${rupee(s2.net)}</span></div>`; }).join("")}</div>`;
   }
-  html += rulesHtml(P.trips);
+  html += rulesHtml(P.trips) + notesHtml(P, nm);
   // day detail
   const day = S.jDay && byDay[S.jDay] ? S.jDay : null;
   if (day) {
@@ -1408,12 +1430,153 @@ function renderJournal() {
       const name = t.opt === "EQ" ? `${t.underlying} shares (${t.dir === "short" ? "short" : "long"})` : `${t.underlying} ${t.strike ? fmt(t.strike, t.strike % 1 ? 1 : 0) : ""} ${t.opt || ""}`.trim();
       return `<div class="cell" data-sym="${esc(t.underlying)}" role="button" tabindex="0"><div class="sym"><span class="mark ${t.opt === "PE" ? "DOWN" : "UP"}"></span><em>${esc(name)}</em></div><div class="px ${t.net >= 0 ? "up" : "down"}">${rupee(t.net)}</div>
         <div class="meta wrap">${(t.entry_time || "").slice(0, 5)} → ${(t.exit_time || "").slice(0, 5)} · ${t.hold_min != null ? Math.round(t.hold_min) + " min" : ""} · ${fmt(t.buy_avg)} → ${fmt(t.sell_avg)} · ${sig} · charges ${t.charges_exact ? "" : "≈ "}₹${fmt(t.charges, 0)}</div>
-        <div class="pill ${t.ret_pct > 0 ? "UP" : "DOWN"}">${pct(t.ret_pct, 1)}</div>${t._broke?.length ? `<div class="rbroke">${t._broke.map(k => `<span>${esc(RULE_NAME[k])}</span>`).join("")}</div>` : `<div class="rbroke ok"><span>All rules kept</span></div>`}</div>`; }).join("")}</div>`;
+        <div class="pill ${t.ret_pct > 0 ? "UP" : "DOWN"}">${pct(t.ret_pct, 1)}</div>${t._broke?.length ? `<div class="rbroke">${t._broke.map(k => `<span>${esc(RULE_NAME[k])}</span>`).join("")}</div>` : `<div class="rbroke ok"><span>All rules kept</span></div>`}${S.journal.sample ? "" : noteBox(nm.by.get(tripKey(t)), tripKey(t))}</div>`; }).join("")}</div>`;
   } else if (P.trips.length) html += `<p class="foot">Tap a coloured day in the calendar to see its trades.</p>`;
-  if (S.journal.open?.length) html += `<div class="gh">Open positions</div><div class="list">${S.journal.open.map(t => `<div class="kv"><span>${esc(t.underlying)} ${t.strike ? fmt(t.strike, 0) : ""} ${t.opt}<small>since ${niceDate(t.date)} ${t.entry_time.slice(0, 5)}${t.stop ? ` · GTT: stop <b class="down">₹${fmt(t.stop)}</b> · target <b class="up">₹${fmt(t.target)}</b>` : ""}</small></span><span>${t.open_qty} @ ${fmt(t.buy_avg ?? t.sell_avg)}</span><span></span></div>`).join("")}</div>`;
+  if (S.journal.open?.length) html += `<div class="gh">Open positions</div><div class="list">${S.journal.open.map(t => `<div class="kv"><span>${esc(t.underlying)} ${t.strike ? fmt(t.strike, 0) : ""} ${t.opt}<small>since ${niceDate(t.date)} ${t.entry_time.slice(0, 5)}${t.stop ? ` · GTT: stop <b class="down">₹${fmt(t.stop)}</b> · target <b class="up">₹${fmt(t.target)}</b>` : ""}</small></span><span>${t.open_qty} @ ${fmt(t.buy_avg ?? t.sell_avg)}</span><span></span>${S.journal.sample ? "" : noteBox(nm.by.get(tripKey(t)), tripKey(t))}</div>`).join("")}</div>`;
   html += `<p class="foot">Trades are pulled from Kite during the live watch and by the day-end scan, which now runs by itself at 15:42 on days you ran a live watch. On a day with no live watch, run the day-end scan or import the Zerodha tradebook below. Charges come from Zerodha's contract-note figures for trades the live watch or day-end scan collects (marked without ≈); imported or older trades show estimates (≈).</p>`;
   el.innerHTML = html;
 }
+/* ---------- TRADE NOTES ----------
+   Saved on this phone first, then sent to data/journal/notes.json in the private repo by the "Save trade notes"
+   workflow (the token only needs Actions write, as for the tradebook import). A note stays pending here until it
+   is seen in that file, and is sent again if a run was lost. Newest edit ("u") wins. */
+const WHY = ["Fresh break", "Retest of level", "Volume", "Support / resistance", "Chart pattern", "Trend", "Market direction", "Option chain / OI", "News", "Gut feel", "Fear of missing out"];
+const CONF = ["Low", "Medium", "High"];
+const EXITS = ["Target hit", "Stop hit", "Trailed out", "Setup failed", "Time up", "Got nervous", "Held and hoped"];
+const N = { remote: [], pend: {}, sent: 0, err: "", form: null };
+try { N.pend = JSON.parse(store.get("notesPend", "{}")) || {}; } catch {}
+const tripKey = t => `${t.date}|${t.symbol}|${t.entry_time}`;
+const tripName = t => t.opt === "EQ" ? `${t.underlying} shares` : `${t.underlying} ${t.strike ? fmt(t.strike, t.strike % 1 ? 1 : 0) : ""} ${t.opt || ""}`.replace(/\s+/g, " ").trim();
+const allNotes = () => { const m = new Map(N.remote.map(n => [n.id, n])); Object.values(N.pend).forEach(n => { if (n.u > (m.get(n.id)?.u ?? -1)) m.set(n.id, n); }); return [...m.values()].filter(n => !n.deleted); };
+const allTrips = () => S.journal && !S.journal.sample ? [...(S.journal.trips || []), ...(S.journal.open || [])] : [];
+const toMin = s => { const [h, m] = (s || "0:0").split(":").map(Number); return h * 60 + m; };
+/* Notes are tied to a trade by its key. One written before the trade reached the journal is matched to the
+   nearest trade that day in the same stock (and same call/put, if chosen). */
+function noteMap() {
+  const trips = allTrips(), keys = new Set(trips.map(tripKey)), by = new Map(), loose = [];
+  const notes = allNotes().sort((a, b) => (a.d + (a.t || "")).localeCompare(b.d + (b.t || "")));
+  notes.forEach(n => { if (n.key && keys.has(n.key) && !by.has(n.key)) by.set(n.key, n); });
+  notes.forEach(n => {
+    if (n.key && by.get(n.key) === n) return;
+    const c = n.key ? [] : trips.filter(t => t.date === n.d && t.underlying === n.sym && (!n.opt || n.opt === t.opt) && !by.has(tripKey(t)))
+      .sort((a, b) => Math.abs(toMin(a.entry_time) - toMin(n.t)) - Math.abs(toMin(b.entry_time) - toMin(n.t)));
+    if (c[0]) by.set(tripKey(c[0]), n); else loose.push(n);
+  });
+  return { by, loose };
+}
+function paintSync() {
+  const el = $("#nSync"), k = Object.keys(N.pend).length; if (!el) return;
+  el.hidden = !k; el.textContent = k ? `${k} note${k === 1 ? "" : "s"} saved on this phone. ${N.err ? "Not in GitHub yet: " + N.err : "Sending to GitHub, about a minute…"}` : "";
+}
+function keepPend() { store.set("notesPend", JSON.stringify(N.pend)); paintSync(); }
+async function loadNotes() {
+  if (!S.token) return;
+  const t = await file("data/journal/notes.json"); N.remote = t ? JSON.parse(t).notes || [] : [];
+  const have = new Map(N.remote.map(n => [n.id, n.u]));
+  Object.values(N.pend).forEach(n => { if ((have.get(n.id) ?? -1) >= n.u) delete N.pend[n.id]; });
+  if (!Object.keys(N.pend).length) N.err = "";
+  keepPend();
+  if (Object.keys(N.pend).length && Date.now() - N.sent > 180e3) sendNotes();
+}
+async function sendNotes() {
+  const out = []; let size = 0;
+  for (const n of Object.values(N.pend)) { const l = JSON.stringify(n).length; if (out.length && size + l > 45000) break; out.push(n); size += l; }   // the rest go on the next round
+  if (!out.length || !S.token) return;
+  N.sent = Date.now(); N.err = ""; paintSync();
+  try {
+    if (!await gh(`/repos/${S.repo}/actions/workflows/notes.yml/dispatches`, { method: "POST", body: { ref: "main", inputs: { notes: JSON.stringify(out) } } })) throw new Error("the token can't see the notes job.");
+    for (const w of [25e3, 50e3, 100e3]) setTimeout(() => { if (Object.keys(N.pend).length) loadNotes().then(() => { if (S.tab === "journal") renderJournal(); }).catch(() => {}); }, w);
+  } catch (e) { N.err = e.message; N.sent = 0; paintSync(); }
+}
+function putNote(n) { n.u = Date.now(); N.pend[n.id] = n; keepPend(); sendNotes(); if (S.tab === "journal") renderJournal(); }
+
+const noteBox = (n, key) => n ? `<div class="nbox"><button class="npre" type="button" data-nedit="${esc(n.id)}" data-nkey="${esc(key || "")}">
+    ${n.why?.length || n.conf ? `<small>${esc([...(n.why || []), n.conf ? n.conf + " confidence" : ""].filter(Boolean).join(" · "))}</small>` : ""}${n.text ? `<p>${esc(n.text)}</p>` : ""}
+    ${n.exit || n.lesson ? `<p><b>After:</b> ${esc([n.exit, n.lesson].filter(Boolean).join(". "))}</p>` : `<small>Tap to add how it ended</small>`}</button></div>`
+  : key ? `<div class="nbox"><button class="nbtn" type="button" data-nkey="${esc(key)}">Add my reasons</button></div>` : "";
+function notesHtml(P, nm) {   // notes still waiting for a trade, and results by reason
+  let h = "";
+  const loose = nm.loose.filter(n => n.d >= P.from && n.d <= P.to).reverse();
+  if (loose.length) h += `<div class="gh">Notes not matched to a trade</div><div class="list">${loose.map(n => `<div class="frow"><b>${esc(n.sym)} ${esc(n.opt === "EQ" ? "shares" : n.opt || "")} <small class="cap">${niceDate(n.d)} ${esc(n.t || "")}</small></b>${noteBox(n)}</div>`).join("")}</div>`;
+  const g = {}, add = (k, t) => (g[k] = g[k] || []).push(t);
+  P.trips.forEach(t => { const n = nm.by.get(tripKey(t)); if (n) { (n.why || []).forEach(w => add(w, t)); if (n.conf) add(n.conf + " confidence", t); } });
+  const ks = [...WHY, ...CONF.map(c => c + " confidence")].filter(k => g[k]);
+  if (ks.length) h += `<div class="gh">By your reasons</div><div class="list">${ks.map(k => { const s2 = jStats(g[k]);
+    return `<div class="kv"><span>${esc(k)}<small>${s2.n} trade${s2.n === 1 ? "" : "s"} · ${s2.win.toFixed(0)}% won</small></span><span></span><span class="${s2.net >= 0 ? "up" : "down"}" style="font-weight:700">${rupee(s2.net)}</span></div>`; }).join("")}</div><p class="foot">A trade with several reasons counts under each one. Give it 20 or more trades per reason before reading much into it.</p>`;
+  return h;
+}
+function noteContext(sym) {   // what the live watch showed when the note was written
+  const L = S.live; if (!L || L.sample || L.date !== ist().date) return "";
+  const r = (L.rows || []).find(x => x.symbol === sym), nf = L.market?.nifty;
+  return [r ? `${sym} ₹${fmt(r.ltp)}${r.chg != null ? ` (${pct(r.chg)})` : ""}` : "", r?.vol_pct != null ? `volume ${Math.round(r.vol_pct)}% of average` : "", nf?.chg != null ? `Nifty ${pct(nf.chg)}` : "", `watch at ${ist(new Date(L.updated)).hm}`].filter(Boolean).join(" · ");
+}
+const draftId = f => f.isNew ? "new" : f.n.id;
+function openNote({ id = "", key = "", sym = "" } = {}) {
+  if (!S.token) { toast("Connect GitHub first, in Run › Connection."); return; }
+  const t = key ? allTrips().find(x => tripKey(x) === key) : null, old = id ? allNotes().find(n => n.id === id) : null, now = ist();
+  let n = old ? { ...old } : { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), d: t ? t.date : now.date, t: t ? t.entry_time.slice(0, 5) : now.hm, sym: t ? t.underlying : sym, opt: t ? t.opt : "", why: [] };
+  if (t) n.key = key;
+  N.form = { n, isNew: !old && !t, fixed: !!t };
+  if (!old && t) n.id = "t" + [...key].reduce((a, c) => (a * 33n + BigInt(c.charCodeAt(0))) & 0xffffffffffffffffn, 5381n).toString(36);   // same trade, same id, so its draft is found again
+  if (!old && t && n.id.length < 6) n.id = n.id.padEnd(6, "0");
+  try { const dr = JSON.parse(store.get("noteDraft", "null")); if (dr && dr.for === draftId(N.form) && (!sym || !dr.n.sym || dr.n.sym === sym)) n = N.form.n = { ...n, ...dr.n, ...(N.form.isNew ? { d: n.d, t: n.t } : {}) }; } catch {}
+  const seg = (name, opts, v) => `<div class="nchips" role="group" data-nset="${name}">${opts.map(([k, l]) => `<button class="chip" type="button" data-nv="${esc(k)}" aria-pressed="${Array.isArray(v) ? v.includes(k) : v === k}">${esc(l)}</button>`).join("")}</div>`;
+  const plain = a => a.map(x => [x, x]), nm = noteMap();
+  const free = N.form.fixed ? [] : allTrips().filter(x => !nm.by.has(tripKey(x)) || nm.by.get(tripKey(x)).id === n.id).sort((a, b) => (b.date + b.entry_time).localeCompare(a.date + a.entry_time)).slice(0, 12);
+  const el = $("#nSheet");
+  el.innerHTML = `<div class="wrap"><div class="nhead"><button type="button" id="nClose">Close</button><b id="nTitle">${t ? esc(tripName(t)) : old ? "Trade note" : "New trade note"}</b><button type="submit">Save</button></div>
+    ${t ? `<p class="cap" style="margin:12px 4px 0">${niceDate(t.date)} · in at ${t.entry_time.slice(0, 5)}${t.net != null ? ` · <b class="${t.net >= 0 ? "up" : "down"}">${rupee(t.net)}</b>` : " · still open"}</p>` : ""}
+    <div class="gh">Before the trade</div><div class="list">
+    ${t ? "" : `<div class="frow"><label for="nSym">Stock or index</label><input id="nSym" list="symList" value="${esc(n.sym)}" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="e.g. SBILIFE or NIFTY"></div>
+      <div class="frow"><span class="flabel">Trade</span>${seg("opt", [["CE", "Call"], ["PE", "Put"], ["EQ", "Shares"]], n.opt)}</div>
+      ${free.length ? `<div class="frow"><label for="nTrip">Journal trade</label><select id="nTrip"><option value="">Match automatically</option>${free.map(x => `<option value="${esc(tripKey(x))}"${n.key === tripKey(x) ? " selected" : ""}>${esc(niceDate(x.date) + " " + x.entry_time.slice(0, 5) + " · " + tripName(x))}</option>`).join("")}</select></div>` : ""}`}
+    <div class="frow"><span class="flabel">Why I’m taking it</span>${seg("why", plain(WHY), n.why || [])}</div>
+    <div class="frow"><label for="nText">What’s on my mind</label><textarea id="nText" maxlength="4000" placeholder="What I see, what worries me, what would prove me wrong">${esc(n.text || "")}</textarea></div>
+    <div class="frow"><span class="flabel">Confidence</span>${seg("conf", plain(CONF), n.conf || "")}</div></div>
+    ${n.ctx ? `<p class="foot">When written: ${esc(n.ctx)}</p>` : ""}
+    <div class="gh">After the trade <span>fill in later</span></div><div class="list">
+    <div class="frow"><span class="flabel">Why I got out</span>${seg("exit", plain(EXITS), n.exit || "")}</div>
+    <div class="frow"><label for="nLesson">What I’d do differently</label><textarea id="nLesson" maxlength="4000">${esc(n.lesson || "")}</textarea></div></div>
+    <button class="btn primary" type="submit" style="margin-top:18px">Save note</button>
+    ${old ? `<button class="btn link down" type="button" id="nDel" style="margin-top:10px;color:var(--down)">Delete note</button>` : ""}</div>`;
+  el.hidden = false; el.scrollTop = 0; document.documentElement.style.overflow = "hidden"; $("#nClose").focus({ preventScroll: true });
+}
+function readNote() {
+  const n = N.form.n;
+  if ($("#nSym")) n.sym = $("#nSym").value.trim().toUpperCase();
+  n.text = $("#nText").value.trim(); n.lesson = $("#nLesson").value.trim();
+  store.set("noteDraft", JSON.stringify({ for: draftId(N.form), n })); return n;
+}
+function closeNote() { $("#nSheet").hidden = true; $("#nSheet").innerHTML = ""; document.documentElement.style.overflow = ""; N.form = null; }
+function noteClick(e) {   // true if the tap was for the notes
+  const b = e.target.closest("[data-nedit], [data-nkey], [data-nnew]");
+  if (b) { openNote(b.dataset.nnew != null ? { sym: b.dataset.nnew === "sym" ? S.sym : "" } : { id: b.dataset.nedit, key: b.dataset.nkey }); return true; }
+  if (!e.target.closest("#nSheet")) return false;
+  const v = e.target.closest("[data-nv]");
+  if (v) {
+    const k = v.parentNode.dataset.nset, n = N.form.n, x = v.dataset.nv;
+    if (k === "why") n.why = (n.why || []).includes(x) ? n.why.filter(w => w !== x) : [...(n.why || []), x]; else n[k] = n[k] === x ? "" : x;
+    $$("[data-nv]", v.parentNode).forEach(c => c.setAttribute("aria-pressed", k === "why" ? n.why.includes(c.dataset.nv) : n[k] === c.dataset.nv)); readNote();
+  } else if (e.target.id === "nClose") closeNote();
+  else if (e.target.id === "nDel" && confirm("Delete this note?")) { const id = N.form.n.id; store.del("noteDraft"); closeNote(); putNote({ id, deleted: true }); }
+  return true;
+}
+$("#nSheet").addEventListener("input", e => {
+  if (e.target.id === "nTrip") {
+    const n = N.form.n, t = allTrips().find(x => tripKey(x) === e.target.value); n.key = e.target.value;
+    if (t) { n.d = t.date; n.opt = t.opt; $("#nSym").value = t.underlying; $$('[data-nset="opt"] [data-nv]').forEach(c => c.setAttribute("aria-pressed", c.dataset.nv === t.opt)); }
+  }
+  readNote();
+});
+$("#nSheet").addEventListener("submit", e => {
+  e.preventDefault(); const n = readNote(), isNew = N.form.isNew;
+  if (!n.sym) { toast("Add the stock or index first."); $("#nSym").focus(); return; }
+  if (!n.text && !n.lesson && !n.exit && !n.why?.length) { toast("Pick a reason or write something first."); return; }
+  if (isNew && n.d === ist().date) n.ctx = noteContext(n.sym);
+  store.del("noteDraft"); closeNote(); S.jDay = n.d; S.jAnchor = n.d; putNote(n); toast("Note saved.");
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape" && N.form) closeNote(); });
+
 /* Console tradebook → journal (via the Import tradebook workflow; the CSV travels as the run's input) */
 /* minimal .xlsx reader (zip + XML, no library): first sheet as a grid of strings */
 async function unzipEntries(buf) {
@@ -1481,7 +1644,7 @@ async function loadJournal() {
     const pj = t => t ? JSON.parse(t.replace(/\bNaN\b|-?Infinity\b/g, "null")) : null;
     try {
       // the live watch publishes JOURNAL.json every couple of minutes; the day-end copy lives on main. Use the newer one.
-      const [a, b] = await Promise.all([file("JOURNAL.json", "live").catch(() => null), file("data/journal/journal.json")]);
+      const [a, b] = await Promise.all([file("JOURNAL.json", "live").catch(() => null), file("data/journal/journal.json"), loadNotes().catch(e => { N.err = e.message; paintSync(); })]);
       const A = pj(a), B = pj(b);
       S.journal = A && B ? (new Date(A.updated) >= new Date(B.updated) ? A : B) : (A || B); S.jErr = "";
       if (S.journal) S.journal._live = S.journal === A && liveState().k === "live";
@@ -1859,8 +2022,8 @@ let wasRunning = false;
 async function loadRuns() {
   if (!S.token) return;
   try {
-    const lists = await Promise.all([gh(`/repos/${S.repo}/actions/runs?per_page=6`), pubRun() ? gh(`/repos/${PUB_REPO}/actions/runs?per_page=4`).catch(() => null) : null]);
-    const runs = lists.flatMap(l => l?.workflow_runs || []).filter(r => r.name !== "pages build and deployment").sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 6);
+    const lists = await Promise.all([gh(`/repos/${S.repo}/actions/runs?per_page=20`), pubRun() ? gh(`/repos/${PUB_REPO}/actions/runs?per_page=4`).catch(() => null) : null]);
+    const runs = lists.flatMap(l => l?.workflow_runs || []).filter(r => r.name !== "pages build and deployment" && r.name !== "Save trade notes").sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 6);
     const html = await Promise.all(runs.map(async run => {
       const st = run.status === "queued" ? "queued" : run.status !== "completed" ? "running" : run.conclusion;
       let why = "";
@@ -1915,6 +2078,7 @@ function go(tab, fromChart = false) {
 function toast(msg, ms = 3500) { $$(".toast").forEach(t => t.remove()); const t = document.createElement("div"); t.className = "toast"; t.textContent = msg; document.body.append(t); setTimeout(() => t.remove(), ms); }
 
 document.addEventListener("click", e => {
+  if (noteClick(e)) return;
   const tb = e.target.closest(".tabs button"); if (tb) return go(tb.dataset.tab);
   if (e.target.closest("#deskBtn")) { S.desk = !S.desk; store.set("desk", S.desk ? "1" : "0"); applyDesk(); paintChartControls(); go(S.tab === "chart" && S.desk ? "live" : S.tab); renderLive(); renderOC(); requestAnimationFrame(() => drawChart()); return; }
   const ext = e.target.closest("[data-exp]"); if (ext) { S.expSel = { ...(S.expSel || {}), [S.sym]: ext.dataset.exp }; renderOC(); tkResubscribe(); return; }
@@ -1979,7 +2143,7 @@ let deskT;
 window.addEventListener("resize", () => { if (!S.desk) return; clearTimeout(deskT); deskT = setTimeout(() => { if (document.body.classList.contains("mkt")) drawChart(); }, 120); });
 
 /* ---------- update check ---------- */
-const APP_VERSION = "2027-01-01.5";
+const APP_VERSION = "2027-01-01.6";
 async function checkUpdate() {
   try {
     const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) return;
