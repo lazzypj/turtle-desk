@@ -83,17 +83,21 @@ jobs:
           git diff --cached --quiet || git commit -q -m "Intraday data $(TZ=Asia/Kolkata date +%F)"
           for i in 1 2 3; do git push -q && break; git pull -q --rebase -X theirs && git push -q && break; sleep 5; done
 
-      - name: Carry on until the close
-        # only after a full-length watch that ran for at least an hour, so a failed start can't loop
-        if: success() && inputs.watch_minutes >= 300
+      - name: Carry on until the close, then the day-end scan
+        # a follow-on run only after a full-length watch that ran for at least an hour (so a failed start
+        # can't loop); otherwise start the day-end scan, which waits for the close by itself
+        if: success()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           now=$(TZ=Asia/Kolkata date +%H%M); dow=$(TZ=Asia/Kolkata date +%u)
           ran=$(( $(date +%s) - ${WATCH_START:-$(date +%s)} ))
-          if [ "$ran" -ge 3600 ] && [ "$dow" -le 5 ] && [ "$now" -ge 0915 ] && [ "$now" -lt 1515 ]; then
+          if [ "${{ inputs.watch_minutes }}" -ge 300 ] && [ "$ran" -ge 3600 ] && [ "$dow" -le 5 ] && [ "$now" -ge 0915 ] && [ "$now" -lt 1515 ]; then
             left=$(( (15*60+30) - (10#${now:0:2}*60 + 10#${now:2:2}) ))
             gh workflow run live-watch.yml -R "$GITHUB_REPOSITORY" -f request_token=saved -f watch_minutes=$left \
               -f near_atr="${{ inputs.near_atr }}" -f quiet_until="${{ inputs.quiet_until }}"
             echo "Started a follow-on run for the last $left minutes."
+          elif [ "$dow" -le 5 ] && [ "$now" -lt 2330 ]; then
+            gh workflow run dayend.yml -R "$GITHUB_REPOSITORY"
+            echo "Started the day-end scan (it waits until 15:38)."
           fi

@@ -1,0 +1,67 @@
+name: Day-end scan (after the watch)
+
+# Started by the live watch when it finishes, so it doesn't depend on GitHub's (often hours-late)
+# schedule. Free here, like the watch. Waits until 15:38 IST if needed, then runs the day-end scan
+# in the private repo with the morning's saved login and saves the data there.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dayend
+  cancel-in-progress: false
+
+jobs:
+  dayend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - name: Wait for the close
+        run: |
+          while [ "$(TZ=Asia/Kolkata date +%H%M)" -lt 1538 ]; do sleep 60; done
+
+      - name: Check out the private code and data
+        uses: actions/checkout@v4
+        with:
+          repository: lazzypj/Turtle-strategy
+          token: ${{ secrets.PRIVATE_TOKEN }}
+          ref: main
+
+      - name: Already done today?
+        id: check
+        run: |
+          today=$(TZ=Asia/Kolkata date +%F)
+          if [ "$(tr -d '[:space:]' < data/last_dayend.txt 2>/dev/null)" = "$today" ]; then echo "Already done today."; else echo "run=1" >> "$GITHUB_OUTPUT"; fi
+
+      - uses: actions/setup-python@v5
+        if: steps.check.outputs.run == '1'
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        if: steps.check.outputs.run == '1'
+        run: pip install -q -r requirements.txt
+
+      - name: Day-end scan
+        if: steps.check.outputs.run == '1'
+        env:
+          KITE_API_KEY: ${{ secrets.KITE_API_KEY }}
+          TICK_PIN: ${{ secrets.TICK_PIN }}
+          REQUEST_TOKEN: saved
+          GH_TOKEN: ${{ secrets.PRIVATE_TOKEN }}
+          DATA_REPO: lazzypj/Turtle-strategy
+        run: |
+          git fetch -q origin live
+          python kite_donchian.py
+
+      - name: Save data to the private repo
+        if: steps.check.outputs.run == '1'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data
+          git diff --cached --quiet || git commit -q -m "Data update $(TZ=Asia/Kolkata date +%F) (after watch)"
+          for i in 1 2 3; do git push -q && break; git pull -q --rebase -X theirs && git push -q && break; sleep 5; done
