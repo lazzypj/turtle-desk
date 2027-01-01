@@ -467,12 +467,11 @@ details[open] > summary { border-bottom: .5px solid var(--sep); }
         <div class="hint" id="tokState">The token works once and expires in a few minutes.</div>
       </div>
       <div class="frow">
-        <div class="flabel"><span class="stepnum">3</span>Choose and start</div>
-        <div class="seg" id="modeSeg" role="group" aria-label="Run type"><button data-m="intraday" aria-pressed="true">Live watch</button><button data-m="daily" aria-pressed="false">Day-end scan</button></div>
+        <div class="flabel"><span class="stepnum">3</span>Live watch settings</div>
         <div class="two" id="liveOpts">
           <div><label for="mins">Minutes</label><input type="number" id="mins" min="5" max="345" value="80" inputmode="numeric"></div>
           <div><label for="nearAtr">Near (× ATR)</label><input type="number" id="nearAtr" min="0.05" max="3" step="0.05" value="0.3" inputmode="decimal"></div>
-          <div><label for="quiet">Alerts from</label><input type="time" id="quiet" value="09:18" min="09:15" max="15:29"></div>
+          <div><label for="quiet">Opening until</label><input type="time" id="quiet" value="09:18" min="09:15" max="15:29"></div>
         </div>
         <div class="hint" id="modeHint"></div>
       </div>
@@ -502,18 +501,6 @@ details[open] > summary { border-bottom: .5px solid var(--sep); }
         2. In GitHub: Turtle-strategy › Settings › Secrets and variables › Actions › New repository secret. Name <b>TICK_PIN</b>, value: your PIN.<br>
         3. Enter the same PIN above in Connection › Live ticks PIN, then Save.<br>
         Each live watch then hands today's Kite login to this app, encrypted with your PIN. The stock you open streams its price and its option chain tick by tick, all day while the app is open, even after the watch ends. The login expires early next morning.
-      </div></div>
-    </details>
-    <div class="gh">Phone alerts</div>
-    <details class="list" id="alertHelp">
-      <summary><span>Set up break alerts on your phone</span><span class="chev">›</span></summary>
-      <div class="frow"><div class="hint" style="font-size:13.5px;line-height:1.5">
-        1. Install the free <b>ntfy</b> app from the App Store.<br>
-        2. Pick a private topic name. Use this one, or make your own (it works like a password):
-        <div class="row" style="display:flex;gap:8px;align-items:center;margin:6px 0"><code id="topicSug" style="font-size:14px;background:var(--fill);padding:6px 8px;border-radius:6px;user-select:all"></code><button class="btn" id="copyTopic" type="button" style="width:auto;padding:6px 12px;font-size:14px">Copy</button></div>
-        3. In GitHub: Turtle-strategy › Settings › Secrets and variables › Actions › New repository secret. Name <b>NTFY_TOPIC</b>, value: the topic.<br>
-        4. In the ntfy app, tap <b>+</b> and subscribe to the same topic.<br>
-        From the next live watch you get one alert when the watch starts, one per fresh break after the quiet time (at most one per stock every 15 minutes), and one when it ends. Tapping an alert opens that stock here.
       </div></div>
     </details>
     <p class="foot">Kite data is for your own use. Don’t save your token on a shared device.</p>
@@ -1820,8 +1807,7 @@ pc.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") { S.ho
 /* ---------- RUN ---------- */
 function reqToken() { const raw = $("#redirect").value.trim(); if (!raw) return ""; const m = raw.match(/request_token=([A-Za-z0-9]+)/); return m ? m[1] : /^[A-Za-z0-9]{10,}$/.test(raw) ? raw : ""; }
 function paintRun() {
-  const t = reqToken(), m = market(), mode = S.mode || (m.k === "closed" ? "daily" : "intraday");
-  $$("#modeSeg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.m === mode));
+  const t = reqToken(), m = market(), mode = "intraday";
   $("#liveOpts").hidden = mode !== "intraday";
   if (pubRun() && +$("#mins").value <= 120) $("#mins").value = 345;
   if (!pubRun() && +$("#mins").value > 120) $("#mins").value = 80;
@@ -1840,7 +1826,7 @@ function paintRun() {
   $("#setSummary").textContent = S.token ? `Connected · ${S.repo}` : "GitHub and Kite";
 }
 async function startRun() {
-  const t = reqToken(), m = market(), mode = S.mode || (m.k === "closed" ? "daily" : "intraday"); if (!t) return;
+  const t = reqToken(), m = market(), mode = "intraday"; if (!t) return;
   const b = $("#startBtn"); b.disabled = true; b.textContent = "Starting…";
   const inputs = { request_token: t };
   const pub = mode === "intraday" && pubRun();
@@ -1943,7 +1929,6 @@ document.addEventListener("click", e => {
   const gb = e.target.closest("[data-go]"); if (gb) { go(gb.dataset.go); $("#setDetails").open = true; return; }
   const sy = e.target.closest("[data-sym]"); if (sy) return openChart(sy.dataset.sym);
   const lo = e.target.closest("[data-lopt]"); if (lo) { const k = lo.dataset.lopt; S[k] = !S[k]; store.set(k, S[k] ? "1" : "0"); return renderLive(); }
-  if (e.target.closest("#copyTopic")) { const t = $("#topicSug").textContent; navigator.clipboard?.writeText(t).then(() => toast("Topic copied"), () => toast("Select the topic and copy it")); return; }
   const lf = e.target.closest("[data-lf]"); if (lf) { S.liveF = S.liveF === lf.dataset.lf ? null : lf.dataset.lf; return renderLive(); }
   const df = e.target.closest("[data-df]"); if (df) { S.dayF = S.dayF === df.dataset.df ? null : df.dataset.df; return renderDay(); }
   const rb = e.target.closest("#rangeSeg button"); if (rb) { S.n = +rb.dataset.n; store.set("n", S.n); S.hover = null; paintChartControls(); return drawChart(); }
@@ -1951,7 +1936,6 @@ document.addEventListener("click", e => {
   const mc = e.target.closest("[data-ma]"); if (mc) { const k = mc.dataset.ma; S.mas = S.mas.includes(k) ? S.mas.filter(x => x !== k) : [...S.mas, k]; store.set("mas", S.mas.join(",")); paintChartControls(); return drawChart(); }
   const os = e.target.closest("[data-oside]"); if (os) { S.ocSide = os.dataset.oside; return renderOC(); }
   const oc2 = e.target.closest("[data-opt]"); if (oc2) { const k = oc2.dataset.opt; S[k] = !S[k]; store.set(k, S[k] ? "1" : "0"); paintChartControls(); return drawChart(); }
-  const mb = e.target.closest("#modeSeg button"); if (mb) { S.mode = mb.dataset.m; return paintRun(); }
   if (e.target.closest("#kiteLogin[aria-disabled]")) { e.preventDefault(); $("#setDetails").open = true; $("#apiKey").focus(); return; }
   if (S.hover != null && !e.target.closest("#pc")) { S.hover = null; drawChart(); }
 });
@@ -1995,7 +1979,7 @@ let deskT;
 window.addEventListener("resize", () => { if (!S.desk) return; clearTimeout(deskT); deskT = setTimeout(() => { if (document.body.classList.contains("mkt")) drawChart(); }, 120); });
 
 /* ---------- update check ---------- */
-const APP_VERSION = "2027-01-01.4";
+const APP_VERSION = "2027-01-01.5";
 async function checkUpdate() {
   try {
     const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) return;
@@ -2014,11 +1998,6 @@ function deepLink() {
   return false;
 }
 window.addEventListener("hashchange", deepLink);
-{
-  let t = store.get("topic");
-  if (!t) { const a = new Uint8Array(6); (crypto.getRandomValues ? crypto.getRandomValues(a) : a); t = "turtle-" + [...a].map(x => x.toString(36).padStart(2, "0")).join("").slice(0, 10); store.set("topic", t); }
-  $("#topicSug").textContent = t;
-}
 
 /* ---------- boot ---------- */
 applyDesk();
