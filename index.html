@@ -318,6 +318,9 @@ body.desk.mkt .ws-levels .kv span:first-child { white-space: nowrap; }
 .preday .pos { color: var(--ink); background: var(--fill); }
 .preday .ok { color: var(--up); background: color-mix(in srgb, var(--up) 12%, var(--card)); }
 #liveLists .meta { white-space: normal; overflow: visible; text-overflow: clip; }
+.rbline { grid-column: 1 / -1; font-size: 12.5px; font-weight: 600; margin-top: 4px; }
+.tagc.rebrk { color: #fff; background: var(--up); font-weight: 700; }
+.tagc.rebrk.DOWN { background: var(--down); }
 .lstats { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin-top: 6px; }
 .lstats div { background: var(--fill); border-radius: 8px; padding: 4px 6px; display: flex; flex-direction: column; min-width: 0; }
 .lstats b { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -737,7 +740,8 @@ function liveStats(r) {   // volume and move, each in its own cell so nothing ge
     const since = r.brk_chg != null && r.chg != null ? r.chg - r.brk_chg : null;   // move since the break, in % of price
     cells.push(["Since break", since != null ? pct(since, 1) : "–", since == null ? "" : since >= 0 === (r.side === "UP") ? "up" : "down", "stock move"]);
   } else cells.push(["Day", pct(r.chg, 1), r.chg >= 0 ? "up" : "down", "change"]);
-  return `<div class="lstats">${cells.map(([k, v, c, sub]) => `<div><small>${k}</small><b class="${c}">${v}</b><small>${esc(sub)}</small></div>`).join("")}</div>`;
+  const rb = r.rebrk ? `<div class="rbline ${r.side === "UP" ? "up" : "down"}">Broke out of a ${r.rebrk.base_min}-min base ${r.side === "UP" ? "above" : "below"} ₹${fmt(r.rebrk.level)} at ${esc(r.rebrk.time)}</div>` : "";
+  return rb + `<div class="lstats">${cells.map(([k, v, c, sub]) => `<div><small>${k}</small><b class="${c}">${v}</b><small>${esc(sub)}</small></div>`).join("")}</div>`;
 }
 function preCheck(r) {   // rules for this stock
   const out = [];
@@ -761,13 +765,14 @@ function renderLive() {
     .map(([k, t, c]) => `<button data-lf="${k}" aria-pressed="${S.liveF === k}"><b class="${c}">${L ? n(k) : "–"}</b><small>${t}</small></button>`).join("");
   const keys = S.liveF && GROUPS[S.liveF] ? [S.liveF] : Object.keys(GROUPS);
   $("#liveLists").innerHTML = (L ? preDay() : "") + (!L ? `<div class="gh">Stocks</div><div class="list"><div class="empty">Nothing yet. Start a live watch from Run before 09:15.</div></div>` : keys.map(k => {
-    const sel = rows.filter(r => r.g === k).sort((a, b) => (a.wi.avoid - b.wi.avoid) || (b.fresh - a.fresh) || b.since.localeCompare(a.since));
+    const sel = rows.filter(r => r.g === k).sort((a, b) => (!!b.rebrk - !!a.rebrk) || (b.rebrk?.time || "").localeCompare(a.rebrk?.time || "") || (a.wi.avoid - b.wi.avoid) || (b.fresh - a.fresh) || b.since.localeCompare(a.since));
     const [name, side] = GROUPS[k];
     if (!sel.length && !S.liveF) return "";
     return `<div class="gh">${name} <span>${sel.length}</span></div><div class="list">${sel.length ? sel.map(r => {
       const d = (r.ltp / r.vl - 1) * 100, both = r.s55 === 2 && r.s20 === 2 && r.vw === 55 ? " · 20D too" : "";
       const [p, pc] = chgPill(r.chg);
-      const tag = (r.vt === 2 ? (r.gap ? "" : r.opening ? `<span class="tagc">Opening move</span>` : r.fresh && !r.wi.avoid ? `<span class="tagc fresh">Fresh</span>` : "") : "") + r.wi.html;
+      const tag = (r.rebrk ? `<span class="tagc rebrk ${side}">Base break ${esc(r.rebrk.time)}</span>` : "")
+        + (r.vt === 2 ? (r.gap ? "" : r.opening ? `<span class="tagc">Opening move</span>` : r.fresh && !r.wi.avoid ? `<span class="tagc fresh">Fresh</span>` : "") : "") + r.wi.html;
       return cell({ sym: r.symbol, side, hollow: r.vt === 1, px: fmt(r.ltp), pill: p, pillCls: pc,
         meta: `${esc(r.since)} ${tag} · ${r.vw}D ${pct(d, 1)}${both}`, extra: liveStats(r) + preCheck(r) });
     }).join("") : `<div class="empty">None right now.</div>`}</div>`;
@@ -1951,7 +1956,7 @@ let deskT;
 window.addEventListener("resize", () => { if (!S.desk) return; clearTimeout(deskT); deskT = setTimeout(() => { if (document.body.classList.contains("mkt")) drawChart(); }, 120); });
 
 /* ---------- update check ---------- */
-const APP_VERSION = "2027-01-01.1";
+const APP_VERSION = "2027-01-01.2";
 async function checkUpdate() {
   try {
     const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) return;
