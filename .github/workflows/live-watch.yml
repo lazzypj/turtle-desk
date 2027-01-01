@@ -1,0 +1,99 @@
+name: Live watch (unlimited minutes)
+
+# Runs the live watch from this public repo, where GitHub minutes are free and unlimited.
+# The code and all data stay in the private repo: this job checks it out with PRIVATE_TOKEN,
+# runs the watch there and saves the results back to it. Only this file is public.
+# Secrets needed here: KITE_API_KEY, KITE_API_SECRET, TICK_PIN, NTFY_TOPIC, PRIVATE_TOKEN
+# (fine-grained token for lazzypj/Turtle-strategy with Contents: Read and write).
+on:
+  workflow_dispatch:
+    inputs:
+      request_token:
+        description: "request_token from the Kite login redirect, or 'saved' to continue with today's login"
+        required: true
+        type: string
+      watch_minutes:
+        description: "Minutes to watch (up to 345; it carries on in a new run until the close)"
+        required: false
+        default: "345"
+        type: string
+      near_atr:
+        description: "How close counts as NEAR, as a fraction of the 20-day ATR"
+        required: false
+        default: "0.3"
+        type: string
+      quiet_until:
+        description: "Treat moves before this time as opening moves (HH:MM)"
+        required: false
+        default: "09:18"
+        type: string
+
+permissions:
+  contents: read
+  actions: write      # to start the follow-on run for the afternoon
+
+concurrency:
+  group: live-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 358
+    steps:
+      - name: Check out the private code and data
+        uses: actions/checkout@v4
+        with:
+          repository: lazzypj/Turtle-strategy
+          token: ${{ secrets.PRIVATE_TOKEN }}
+          ref: main
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -q -r requirements.txt
+
+      - name: Watch the market
+        timeout-minutes: 350
+        env:
+          KITE_API_KEY: ${{ secrets.KITE_API_KEY }}
+          KITE_API_SECRET: ${{ secrets.KITE_API_SECRET }}
+          REQUEST_TOKEN: ${{ inputs.request_token }}
+          WATCH_MINUTES: ${{ inputs.watch_minutes }}
+          NEAR_ATR: ${{ inputs.near_atr }}
+          QUIET_UNTIL: ${{ inputs.quiet_until }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          TICK_PIN: ${{ secrets.TICK_PIN }}
+          GH_TOKEN: ${{ secrets.PRIVATE_TOKEN }}
+          DATA_REPO: lazzypj/Turtle-strategy
+        run: |
+          echo "WATCH_START=$(date +%s)" >> "$GITHUB_ENV"
+          git fetch -q origin live || true
+          python kite_intraday.py
+
+      - name: Save data to the private repo
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data
+          git diff --cached --quiet || git commit -q -m "Intraday data $(TZ=Asia/Kolkata date +%F)"
+          for i in 1 2 3; do git push -q && break; git pull -q --rebase -X theirs && git push -q && break; sleep 5; done
+
+      - name: Carry on until the close
+        # only after a full-length watch that ran for at least an hour, so a failed start can't loop
+        if: success() && inputs.watch_minutes >= 300
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          now=$(TZ=Asia/Kolkata date +%H%M); dow=$(TZ=Asia/Kolkata date +%u)
+          ran=$(( $(date +%s) - ${WATCH_START:-$(date +%s)} ))
+          if [ "$ran" -ge 3600 ] && [ "$dow" -le 5 ] && [ "$now" -ge 0915 ] && [ "$now" -lt 1515 ]; then
+            left=$(( (15*60+30) - (10#${now:0:2}*60 + 10#${now:2:2}) ))
+            gh workflow run live-watch.yml -R "$GITHUB_REPOSITORY" -f request_token=saved -f watch_minutes=$left \
+              -f near_atr="${{ inputs.near_atr }}" -f quiet_until="${{ inputs.quiet_until }}"
+            echo "Started a follow-on run for the last $left minutes."
+          fi
