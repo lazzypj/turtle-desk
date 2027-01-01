@@ -449,6 +449,11 @@ details[open] > summary { border-bottom: .5px solid var(--sep); }
     <div class="ttl">Run</div>
     <div class="cap" id="runCap"></div>
 
+    <div class="list" style="margin-top:12px"><div class="frow">
+      <button class="btn primary" id="quickDayend">Run day-end scan now</button>
+      <div class="hint" id="quickHint">Uses this morning's login from the live watch, so no Kite login needed. Works on the day of a live watch, until midnight; it waits for 15:38 if started earlier.</div>
+    </div></div>
+
     <div class="gh">Start</div>
     <div class="list">
       <div class="frow">
@@ -1850,6 +1855,18 @@ async function startRun() {
 }
 const PUB_REPO = "lazzypj/turtle-desk";
 const pubRun = () => store.get("pubRun", "0") === "1";
+async function quickDayend() {
+  const btn = $("#quickDayend"); btn.disabled = true;
+  try {
+    const pub = pubRun();
+    await gh(pub ? `/repos/${PUB_REPO}/actions/workflows/dayend.yml/dispatches` : `/repos/${S.repo}/actions/workflows/dayend-auto.yml/dispatches`,
+      { method: "POST", body: { ref: "main" } });
+    toast(ist().hm < "15:38" ? "Day-end scan queued: it starts at 15:38." : "Day-end scan started. Day end and the journal update in about 10 minutes.", 6000);
+    pollRuns(20);
+  } catch (e) { toast(e.message, 6000); }
+  setTimeout(() => { btn.disabled = false; }, 8000);
+}
+document.addEventListener("click", e => { if (e.target.id === "quickDayend") quickDayend(); });
 let runTimer;
 function pollRuns(times) { clearInterval(runTimer); let k = 0; loadRuns(); runTimer = setInterval(() => { loadRuns(); if (++k >= times) clearInterval(runTimer); }, 10000); }
 let wasRunning = false;
@@ -1978,7 +1995,7 @@ let deskT;
 window.addEventListener("resize", () => { if (!S.desk) return; clearTimeout(deskT); deskT = setTimeout(() => { if (document.body.classList.contains("mkt")) drawChart(); }, 120); });
 
 /* ---------- update check ---------- */
-const APP_VERSION = "2027-01-01.3";
+const APP_VERSION = "2027-01-01.4";
 async function checkUpdate() {
   try {
     const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) return;
